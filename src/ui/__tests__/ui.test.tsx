@@ -3,12 +3,16 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SKILL_DEFINITIONS } from '../../core/data/classes';
 import { GameStore } from '../../core/store/gameStore';
+import { addItemToBag, createItemInstance } from '../../core/systems/inventory';
+import { acceptQuest } from '../../core/systems/quests';
 import { computeCharacterStats, xpForNextLevel } from '../../core/systems/stats';
 import { App } from '../App';
 import type { MinimapSnapshot, UiBridge, UiSnapshot } from '../bridge/gameBridge';
 import { GameButton } from '../components/GameButton';
 import { Modal } from '../components/Modal';
+import { NpcModals } from '../components/NpcModals';
 import { ProgressBar } from '../components/ProgressBar';
+import { QuestTracker } from '../components/QuestTracker';
 import { SkillSlot } from '../components/SkillSlot';
 import { TouchControls } from '../components/TouchControls';
 
@@ -47,8 +51,12 @@ function createMockBridge(
   spies: {
     activateSkill: ReturnType<typeof vi.fn>;
     equipItem: ReturnType<typeof vi.fn>;
+    equipPotionToHotbar: ReturnType<typeof vi.fn>;
     unequipSlot: ReturnType<typeof vi.fn>;
     sellItem: ReturnType<typeof vi.fn>;
+    buyItem: ReturnType<typeof vi.fn>;
+    acceptQuest: ReturnType<typeof vi.fn>;
+    turnInQuest: ReturnType<typeof vi.fn>;
     allocateAttribute: ReturnType<typeof vi.fn>;
     resetProfile: ReturnType<typeof vi.fn>;
     setTouchDirection: ReturnType<typeof vi.fn>;
@@ -62,8 +70,12 @@ function createMockBridge(
   const spies = {
     activateSkill: vi.fn(() => ({ ok: true })),
     equipItem: vi.fn(() => ({ ok: true })),
+    equipPotionToHotbar: vi.fn(() => ({ ok: true })),
     unequipSlot: vi.fn(() => ({ ok: true })),
     sellItem: vi.fn(() => ({ ok: true })),
+    buyItem: vi.fn(() => ({ ok: true })),
+    acceptQuest: vi.fn(() => ({ ok: true })),
+    turnInQuest: vi.fn(() => ({ ok: true })),
     allocateAttribute: vi.fn(() => ({ ok: true })),
     resetProfile: vi.fn(() => ({ ok: true })),
     setTouchDirection: vi.fn(),
@@ -92,8 +104,12 @@ function createMockBridge(
       minimapOverrides === null ? null : createMockMinimap(minimapOverrides),
     activateSkill: spies.activateSkill,
     equipItem: spies.equipItem,
+    equipPotionToHotbar: spies.equipPotionToHotbar,
     unequipSlot: spies.unequipSlot,
     sellItem: spies.sellItem,
+    buyItem: spies.buyItem,
+    acceptQuest: spies.acceptQuest,
+    turnInQuest: spies.turnInQuest,
     allocateAttribute: spies.allocateAttribute,
     resetProfile: spies.resetProfile,
     setTouchDirection: spies.setTouchDirection,
@@ -337,5 +353,62 @@ describe('M1 HUD & Modal Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm Reset' }));
     expect(spies.resetProfile).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens the Hotbar Slot Picker when clicking Equip on a potion in the bag', () => {
+    const store = new GameStore();
+    const char = store.getActiveCharacter();
+    addItemToBag(char, createItemInstance('con_hp_potion_s', Date.now(), 2));
+    const { bridge, spies } = createMockBridge({ character: char });
+
+    render(<App bridge={bridge} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Equipment' }));
+
+    const equipButtons = screen.getAllByRole('button', { name: 'Equip' });
+    fireEvent.click(equipButtons[equipButtons.length - 1]);
+
+    expect(
+      screen.getByRole('dialog', { name: 'Choose hotbar slot' })
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /\[4\]/i }));
+    expect(spies.equipPotionToHotbar).toHaveBeenCalledWith(expect.any(String), 3);
+  });
+
+  it('renders Merchant (consumables-only sell), Blacksmith (equipment-only sell + upgrade placeholder), and QuestTracker', () => {
+    const store = new GameStore();
+    const char = store.getActiveCharacter();
+    addItemToBag(char, createItemInstance('con_hp_potion_s', Date.now(), 2));
+    acceptQuest(char, 'q1_meet_town');
+
+    const { bridge } = createMockBridge({ character: char });
+    const snapshot = bridge.getSnapshot();
+
+    const { rerender } = render(
+      <NpcModals
+        npcId="npc_merchant_lyra"
+        bridge={bridge}
+        snapshot={snapshot}
+        onClose={() => {}}
+        onFeedback={() => {}}
+      />
+    );
+    expect(screen.getByText('Sell Consumables (Consumables Only)')).toBeTruthy();
+    expect(screen.queryByText('Traveler Cap')).toBeNull();
+
+    rerender(
+      <NpcModals
+        npcId="npc_blacksmith_kael"
+        bridge={bridge}
+        snapshot={snapshot}
+        onClose={() => {}}
+        onFeedback={() => {}}
+      />
+    );
+    expect(screen.getByText('Sell Equipment (Equipment Only)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Upgrade with Scrolls' }));
+    expect(screen.getByText('Item Upgrade Forge (Placeholder)')).toBeTruthy();
+
+    render(<QuestTracker character={char} />);
+    expect(screen.getByText('Town Introductions')).toBeTruthy();
   });
 });

@@ -10,10 +10,23 @@ import {
 import { simulateOfflineProgress } from '../systems/idleSimulator';
 import {
   addItemToBag,
+  buyShopItem,
+  consumeHotbarPotion,
   createItemInstance,
+  equipConsumableToHotbar,
   equipItemFromBag,
+  getBagItemCountByDefId,
+  sellBagItem,
   transferBagItemToBank,
 } from '../systems/inventory';
+import {
+  acceptQuest,
+  isQuestComplete,
+  recordItemPurchase,
+  recordMonsterKill,
+  recordNpcTalk,
+  turnInQuest,
+} from '../systems/quests';
 import {
   advanceJob,
   allocateAttribute,
@@ -193,5 +206,56 @@ describe('Core RPG & Combat Systems (M0/M1)', () => {
     const report = simulateOfflineProgress(account, startMs + 12 * 3600 * 1000, () => 0.99);
     expect(report.wasCapped).toBe(true);
     expect(report.cappedSeconds).toBe(8 * 3600);
+  });
+
+  it('stacks consumables, supports shop buy/sell, and equips/consumes potions on the hotbar', () => {
+    const account = createInitialAccount(2000);
+    const hero = account.characters[0];
+    resetFromTutorial(hero);
+    account.gold = 100;
+
+    expect(buyShopItem(account, hero, 'con_hp_potion_s', 2).ok).toBe(true);
+    expect(account.gold).toBe(70);
+    expect(getBagItemCountByDefId(hero, 'con_hp_potion_s')).toBe(2);
+
+    const potStack = hero.bag.find((i) => i.defId === 'con_hp_potion_s')!;
+    expect(equipConsumableToHotbar(hero, potStack.uid, 3).ok).toBe(true);
+    expect(hero.hotbar?.[3]).toEqual({ kind: 'consumable', defId: 'con_hp_potion_s' });
+
+    hero.hp = 20;
+    expect(consumeHotbarPotion(hero, 'con_hp_potion_s').ok).toBe(true);
+    expect(hero.hp).toBe(80);
+    expect(getBagItemCountByDefId(hero, 'con_hp_potion_s')).toBe(1);
+
+    const goldEarned = sellBagItem(account, hero, potStack.uid, 1);
+    expect(goldEarned).toBe(7);
+    expect(getBagItemCountByDefId(hero, 'con_hp_potion_s')).toBe(0);
+  });
+
+  it('progresses through the Town Guide quest chain and verifies Shattered Hollow Lv.10 map', () => {
+    const account = createInitialAccount(3000);
+    const hero = account.characters[0];
+    resetFromTutorial(hero);
+
+    expect(acceptQuest(hero, 'q1_meet_town').ok).toBe(true);
+    expect(isQuestComplete(hero, 'q1_meet_town')).toBe(false);
+    recordNpcTalk(hero, 'npc_merchant_lyra');
+    recordNpcTalk(hero, 'npc_blacksmith_kael');
+    expect(isQuestComplete(hero, 'q1_meet_town')).toBe(true);
+    expect(turnInQuest(account, hero, 'q1_meet_town').ok).toBe(true);
+
+    expect(acceptQuest(hero, 'q2_stock_up').ok).toBe(true);
+    recordItemPurchase(hero, 'con_hp_potion_s', 1);
+    expect(turnInQuest(account, hero, 'q2_stock_up').ok).toBe(true);
+
+    expect(acceptQuest(hero, 'q3_slime_cull').ok).toBe(true);
+    for (let i = 0; i < 5; i++) recordMonsterKill(hero, 'meadow_slime');
+    expect(turnInQuest(account, hero, 'q3_slime_cull').ok).toBe(true);
+    expect(getBagItemCountByDefId(hero, 'con_scroll_weapon')).toBe(1);
+
+    const hollow = MAP_DEFINITIONS.field_shattered_hollow;
+    expect(hollow).toBeDefined();
+    expect(hollow.recommendedLevel).toBe(10);
+    expect(hollow.spawns.every((s) => s.monsterId === 'hollow_sentinel')).toBe(true);
   });
 });

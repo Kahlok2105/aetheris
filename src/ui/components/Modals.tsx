@@ -8,6 +8,7 @@ import {
   type EquipSlot,
   type ItemDefinition,
 } from '../../core/models/types';
+import { getItemQuantity } from '../../core/systems/inventory';
 import type { UiBridge, UiSnapshot } from '../bridge/gameBridge';
 import { GameButton } from './GameButton';
 import { Modal } from './Modal';
@@ -63,14 +64,23 @@ export function GameModals({
   onFeedback,
 }: ModalProps) {
   const [pendingSellUid, setPendingSellUid] = useState<string | null>(null);
+  const [pendingPotionUid, setPendingPotionUid] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
 
   useEffect(() => {
     setPendingSellUid(null);
+    setPendingPotionUid(null);
     setConfirmReset(false);
   }, [tab]);
 
-  const { character: char, stats, className, jobName } = snapshot;
+  const { character: char, stats, className, jobName, hotbarEntries } = snapshot;
+
+  const pendingPotionItem = pendingPotionUid
+    ? char.bag.find((i) => i.uid === pendingPotionUid)
+    : undefined;
+  const pendingPotionDef = pendingPotionItem
+    ? ITEM_DEFINITIONS[pendingPotionItem.defId]
+    : undefined;
 
   const title =
     tab === 'character'
@@ -184,6 +194,53 @@ export function GameModals({
 
       {tab === 'inventory' && (
         <>
+          {pendingPotionItem && (
+            <div class="confirm-bar hotbar-picker" role="dialog" aria-label="Choose hotbar slot">
+              <div>
+                <strong>
+                  Assign {pendingPotionDef?.name ?? pendingPotionItem.defId} to Hotbar
+                </strong>
+                <div class="text-muted text-small">
+                  Press a hotbar slot below to replace it with this potion.
+                </div>
+                <div class="hotbar-picker__grid">
+                  {Array.from({ length: 8 }, (_, idx) => {
+                    const entry = hotbarEntries?.[idx];
+                    const slotLabel =
+                      entry?.kind === 'skill'
+                        ? entry.skill.name
+                        : entry?.kind === 'consumable'
+                          ? `${entry.def.name} (${entry.count})`
+                          : 'Empty';
+                    return (
+                      <GameButton
+                        key={`pick-${idx}`}
+                        size="sm"
+                        variant={entry ? 'default' : 'primary'}
+                        onClick={() => {
+                          const res = bridge.equipPotionToHotbar?.(
+                            pendingPotionItem.uid,
+                            idx
+                          ) ?? { ok: false, reason: 'Hotbar equip unavailable.' };
+                          setPendingPotionUid(null);
+                          onFeedback(
+                            res,
+                            `Assigned ${pendingPotionDef?.name ?? 'potion'} to slot ${idx + 1}.`
+                          );
+                        }}
+                      >
+                        [{idx + 1}] {slotLabel}
+                      </GameButton>
+                    );
+                  })}
+                </div>
+              </div>
+              <GameButton size="sm" onClick={() => setPendingPotionUid(null)}>
+                Cancel
+              </GameButton>
+            </div>
+          )}
+
           {pendingSellItem && (
             <div class="confirm-bar" role="alert">
               <span>
@@ -267,11 +324,18 @@ export function GameModals({
                 {char.bag.map((item) => {
                   const def = ITEM_DEFINITIONS[item.defId];
                   const bonusText = formatItemBonuses(def);
+                  const qty = getItemQuantity(item);
+                  const isPotion =
+                    def?.category === 'consumable' &&
+                    def?.consumableSubtype === 'potion';
                   return (
                     <div class="row-between" key={item.uid}>
                       <div>
                         <div>
-                          <strong>{def?.name ?? item.defId}</strong>{' '}
+                          <strong>
+                            {def?.name ?? item.defId}
+                            {qty > 1 ? ` x${qty}` : ''}
+                          </strong>{' '}
                           {def?.rarity && (
                             <span class="text-muted text-small">({def.rarity})</span>
                           )}{' '}
@@ -295,6 +359,15 @@ export function GameModals({
                               const res = bridge.equipItem(item.uid);
                               onFeedback(res, `Equipped ${def.name}.`);
                             }}
+                          >
+                            Equip
+                          </GameButton>
+                        )}
+                        {isPotion && (
+                          <GameButton
+                            variant="primary"
+                            size="sm"
+                            onClick={() => setPendingPotionUid(item.uid)}
                           >
                             Equip
                           </GameButton>

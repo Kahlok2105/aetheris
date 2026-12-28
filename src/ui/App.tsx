@@ -4,7 +4,9 @@ import type { MinimapSnapshot, UiBridge } from './bridge/gameBridge';
 import { GameButton } from './components/GameButton';
 import { Minimap } from './components/Minimap';
 import { GameModals, type ModalTab } from './components/Modals';
+import { NpcModals, type NpcModalId } from './components/NpcModals';
 import { ProgressBar } from './components/ProgressBar';
+import { QuestTracker } from './components/QuestTracker';
 import { SkillSlot } from './components/SkillSlot';
 import { ToastStack, type ToastMessage, type ToastTone } from './components/Toast';
 import { TouchControls } from './components/TouchControls';
@@ -32,6 +34,7 @@ export function App({ bridge }: AppProps) {
     bridge.getMinimapState()
   );
   const [activeModal, setActiveModal] = useState<ModalTab>('none');
+  const [activeNpcModal, setActiveNpcModal] = useState<NpcModalId>('none');
   const [showRotateHint, setShowRotateHint] = useState(true);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const toastIdRef = useRef(1);
@@ -66,6 +69,16 @@ export function App({ bridge }: AppProps) {
       setMinimap(bridge.getMinimapState());
       setTick((t) => t + 1);
     });
+    const unsubNpc = bridge.onNpcInteract?.((npcId) => {
+      if (
+        npcId === 'npc_elder_rowan' ||
+        npcId === 'npc_merchant_lyra' ||
+        npcId === 'npc_blacksmith_kael'
+      ) {
+        setActiveModal('none');
+        setActiveNpcModal(npcId);
+      }
+    });
     const pollTimer = window.setInterval(() => {
       const cds = bridge.getSnapshot().cooldowns;
       const hasActiveCd = Object.values(cds).some((v) => v > 0);
@@ -76,14 +89,15 @@ export function App({ bridge }: AppProps) {
     }, 120);
     return () => {
       unsub();
+      unsubNpc?.();
       window.clearInterval(pollTimer);
     };
   }, [bridge]);
 
   useEffect(() => {
-    bridge.setInputPaused(activeModal !== 'none');
+    bridge.setInputPaused(activeModal !== 'none' || activeNpcModal !== 'none');
     return () => bridge.setInputPaused(false);
-  }, [activeModal, bridge]);
+  }, [activeModal, activeNpcModal, bridge]);
 
   // Shrink the hotbar from 8 to 4 slots as the dock gets narrower.
   useEffect(() => {
@@ -139,11 +153,14 @@ export function App({ bridge }: AppProps) {
     jobName,
     xpNeeded,
     hotbarSkills,
+    hotbarEntries,
     cooldowns,
   } = snapshot;
 
   return (
     <>
+      <QuestTracker character={char} />
+
       <div class="hud-top-right">
         <Minimap minimap={minimap} />
       </div>
@@ -190,6 +207,56 @@ export function App({ bridge }: AppProps) {
             <div class="hud-dock__actionbar">
               <div class="skill-hotbar" role="group" aria-label="Combat skills">
                 {ACTION_HOTKEYS.slice(0, hotbarSlots).map((hotkey, idx) => {
+                  const entry = hotbarEntries?.[idx];
+                  if (hotbarEntries) {
+                    if (!entry) {
+                      return <SkillSlot key={`empty-${hotkey}`} empty hotkey={hotkey} />;
+                    }
+                    if (entry.kind === 'consumable') {
+                      return (
+                        <SkillSlot
+                          key={`pot-${entry.def.id}-${hotkey}`}
+                          skillId={entry.def.id}
+                          name={entry.def.name}
+                          description={entry.def.description}
+                          hotkey={hotkey}
+                          mpCost={0}
+                          currentMp={char.mp}
+                          quantity={entry.count}
+                          disabled={entry.count <= 0}
+                          onActivate={() => {
+                            const res = bridge.activateHotbarSlot?.(idx) ?? {
+                              ok: false,
+                              reason: 'Slot unavailable.',
+                            };
+                            if (!res.ok) handleFeedback(res);
+                          }}
+                        />
+                      );
+                    }
+                    const sk = entry.skill;
+                    const cd = cooldowns[sk.id] ?? 0;
+                    return (
+                      <SkillSlot
+                        key={`${sk.id}-${hotkey}`}
+                        skillId={sk.id}
+                        name={sk.name}
+                        description={sk.description}
+                        hotkey={hotkey}
+                        mpCost={sk.mpCost}
+                        baseCooldownSec={sk.cooldownSec}
+                        currentMp={char.mp}
+                        cooldownSec={cd}
+                        onActivate={() => {
+                          const res = bridge.activateHotbarSlot
+                            ? bridge.activateHotbarSlot(idx)
+                            : bridge.activateSkill(sk.id);
+                          if (!res.ok) handleFeedback(res);
+                        }}
+                      />
+                    );
+                  }
+
                   const sk = hotbarSkills[idx];
                   if (!sk) {
                     return <SkillSlot key={`empty-${hotkey}`} empty hotkey={hotkey} />;
@@ -271,6 +338,14 @@ export function App({ bridge }: AppProps) {
         bridge={bridge}
         snapshot={snapshot}
         onClose={() => setActiveModal('none')}
+        onFeedback={handleFeedback}
+      />
+
+      <NpcModals
+        npcId={activeNpcModal}
+        bridge={bridge}
+        snapshot={snapshot}
+        onClose={() => setActiveNpcModal('none')}
         onFeedback={handleFeedback}
       />
 

@@ -7,7 +7,7 @@ export interface VirtualTouchState {
   down: boolean;
   jumpPressed: boolean;
   interactPressed: boolean;
-  skillPressed: [boolean, boolean, boolean, boolean];
+  skillPressed: [boolean, boolean, boolean, boolean, boolean, boolean, boolean, boolean];
 }
 
 export class InputManager {
@@ -22,7 +22,7 @@ export class InputManager {
     down: false,
     jumpPressed: false,
     interactPressed: false,
-    skillPressed: [false, false, false, false],
+    skillPressed: [false, false, false, false, false, false, false, false],
   };
 
   attachScene(scene: Phaser.Scene): void {
@@ -38,6 +38,11 @@ export class InputManager {
       one: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ONE),
       two: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.TWO),
       three: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.THREE),
+      four: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.FOUR),
+      five: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.FIVE),
+      six: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SIX),
+      seven: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SEVEN),
+      eight: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.EIGHT),
       shift: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT),
     };
   }
@@ -51,7 +56,7 @@ export class InputManager {
       this.touch.down = false;
       this.touch.jumpPressed = false;
       this.touch.interactPressed = false;
-      this.touch.skillPressed = [false, false, false, false];
+      this.touch.skillPressed = [false, false, false, false, false, false, false, false];
     }
   }
 
@@ -131,11 +136,28 @@ export class InputManager {
   }
 
   consumeSkillPressed(slot: 0 | 1 | 2 | 3): boolean {
-    if (this.inputLocked) return false;
-    const keyMap = [this.keys.one, this.keys.two, this.keys.three, this.keys.shift];
+    return this.consumeHotbarPressed(slot);
+  }
+
+  consumeHotbarPressed(slot: number): boolean {
+    if (this.inputLocked || slot < 0 || slot >= 8) return false;
+    const keyMap = [
+      this.keys.one,
+      this.keys.two,
+      this.keys.three,
+      this.keys.four,
+      this.keys.five,
+      this.keys.six,
+      this.keys.seven,
+      this.keys.eight,
+    ];
     const key = keyMap[slot];
-    const kb = key ? Phaser.Input.Keyboard.JustDown(key) : false;
-    const touch = this.touch.skillPressed[slot];
+    const kb =
+      (key ? Phaser.Input.Keyboard.JustDown(key) : false) ||
+      (slot === 1 && this.keys.shift
+        ? Phaser.Input.Keyboard.JustDown(this.keys.shift)
+        : false);
+    const touch = this.touch.skillPressed[slot] ?? false;
     this.touch.skillPressed[slot] = false;
     return kb || touch;
   }

@@ -182,6 +182,23 @@ export const MONSTER_DEFINITIONS: Record<string, MonsterDef> = {
       { itemId: 'eq_stone_necklace', chance: 0.25 },
     ],
   },
+  hollow_sentinel: {
+    id: 'hollow_sentinel',
+    name: 'Hollow Sentinel',
+    level: 10,
+    maxHp: 210,
+    attack: 19,
+    defense: 11,
+    moveSpeed: 72,
+    xpReward: 68,
+    goldReward: 22,
+    colorHex: '#64748b',
+    width: 44,
+    height: 46,
+    dropTable: [
+      // Placeholder drops: customize later
+    ],
+  },
 };
 
 export const MAP_DEFINITIONS: Record<string, MapDefinition> = {
@@ -293,15 +310,23 @@ export const MAP_DEFINITIONS: Record<string, MapDefinition> = {
         role: 'Town Guide',
         x: 320,
         y: 605,
-        dialogue: 'Welcome to Maple Grove! Head right to Green Meadow when ready.',
+        dialogue: 'Welcome to Maple Grove! Talk to me for guidance and quests.',
+      },
+      {
+        id: 'npc_merchant_lyra',
+        name: 'Merchant Lyra',
+        role: 'Consumables',
+        x: 480,
+        y: 605,
+        dialogue: 'Potions and enhancement scrolls! I also buy back unused consumables.',
       },
       {
         id: 'npc_blacksmith_kael',
         name: 'Blacksmith Kael',
-        role: 'Equipment',
-        x: 640,
+        role: 'Blacksmith',
+        x: 680,
         y: 605,
-        dialogue: 'Gear & forging services are setting up soon. Check Equipment in your HUD!',
+        dialogue: 'Need sturdy gear or want to sell old equipment? Step right up.',
       },
       {
         id: 'npc_keeper_mira',
@@ -400,6 +425,14 @@ export const MAP_DEFINITIONS: Record<string, MapDefinition> = {
         targetY: 620,
         label: 'To Green Meadow',
       },
+      {
+        x: 1520,
+        y: 680,
+        targetMapId: 'field_shattered_hollow',
+        targetX: 120,
+        targetY: 640,
+        label: 'To Shattered Hollow',
+      },
     ],
     spawns: [
       { monsterId: 'stone_boar', x: 460, y: 680, patrolRadius: 160 },
@@ -416,6 +449,46 @@ export const MAP_DEFINITIONS: Record<string, MapDefinition> = {
         materialId: 'mat_iron_ore',
       },
     ],
+  },
+  field_shattered_hollow: {
+    id: 'field_shattered_hollow',
+    name: 'Shattered Hollow (Lv 10)',
+    isSafeZone: false,
+    recommendedLevel: 10,
+    width: 1600,
+    height: 780,
+    skyTopHex: '#1b1b2f',
+    skyBottomHex: '#3c2a4d',
+    defaultSpawn: { x: 120, y: 640 },
+    platforms: [
+      { x: 0, y: 700, width: 1600, oneWay: false },
+      { x: 240, y: 560, width: 320, oneWay: true },
+      { x: 680, y: 490, width: 380, oneWay: true },
+      { x: 1140, y: 560, width: 320, oneWay: true },
+      { x: 500, y: 360, width: 320, oneWay: true },
+    ],
+    ladders: [
+      { x: 380, topY: 560, bottomY: 700 },
+      { x: 740, topY: 360, bottomY: 490 },
+    ],
+    portals: [
+      {
+        x: 70,
+        y: 660,
+        targetMapId: 'field_mossy_cliff',
+        targetX: 1450,
+        targetY: 640,
+        label: 'To Mossy Cliff',
+      },
+    ],
+    spawns: [
+      { monsterId: 'hollow_sentinel', x: 480, y: 660, patrolRadius: 170 },
+      { monsterId: 'hollow_sentinel', x: 960, y: 660, patrolRadius: 190 },
+      { monsterId: 'hollow_sentinel', x: 400, y: 520, patrolRadius: 120 },
+      { monsterId: 'hollow_sentinel', x: 860, y: 450, patrolRadius: 140 },
+      { monsterId: 'hollow_sentinel', x: 1280, y: 520, patrolRadius: 120 },
+    ],
+    resourceNodes: [],
   },
 };
 

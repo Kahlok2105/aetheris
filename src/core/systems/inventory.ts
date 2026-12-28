@@ -1,29 +1,65 @@
+import { SKILL_DEFINITIONS } from '../data/classes';
 import { ITEM_DEFINITIONS } from '../data/items';
 import type {
   AccountState,
   ActionResult,
   CharacterState,
   EquipSlot,
+  HotbarEntry,
   IInventoryService,
   ItemInstance,
 } from '../models/types';
+import { computeCharacterStats } from './stats';
 
 let uidCounter = 1;
 
-export function createItemInstance(defId: string, nowMs: number = Date.now()): ItemInstance {
+export const HOTBAR_SIZE = 8;
+
+export function createItemInstance(
+  defId: string,
+  nowMs: number = Date.now(),
+  quantity: number = 1
+): ItemInstance {
   const def = ITEM_DEFINITIONS[defId];
   if (!def) {
     throw new Error(`Unknown item definition: ${defId}`);
   }
-  return {
+  const inst: ItemInstance = {
     uid: `itm_${nowMs.toString(36)}_${(uidCounter++).toString(36)}`,
     defId,
     tradable: def.tradable,
     updatedAtMs: nowMs,
   };
+  if (def.category === 'consumable') {
+    inst.quantity = Math.max(1, quantity);
+  }
+  return inst;
+}
+
+export function getItemQuantity(item: ItemInstance): number {
+  return item.quantity ?? 1;
+}
+
+export function getBagItemCountByDefId(char: CharacterState, defId: string): number {
+  let total = 0;
+  for (const item of char.bag) {
+    if (item.defId === defId) {
+      total += getItemQuantity(item);
+    }
+  }
+  return total;
 }
 
 export function addItemToBag(char: CharacterState, item: ItemInstance): boolean {
+  const def = ITEM_DEFINITIONS[item.defId];
+  if (def?.category === 'consumable') {
+    const existing = char.bag.find((b) => b.defId === item.defId);
+    if (existing) {
+      existing.quantity = getItemQuantity(existing) + getItemQuantity(item);
+      existing.updatedAtMs = Date.now();
+      return true;
+    }
+  }
   if (char.bag.length >= 40) return false;
   char.bag.push(item);
   return true;
@@ -127,15 +163,152 @@ export function withdrawBankItemToBag(
 export function sellBagItem(
   account: AccountState,
   char: CharacterState,
-  itemUid: string
+  itemUid: string,
+  quantity: number = 1
 ): number {
   const idx = char.bag.findIndex((i) => i.uid === itemUid);
   if (idx === -1) return 0;
-  const [item] = char.bag.splice(idx, 1);
+  const item = char.bag[idx];
+  const currentQty = getItemQuantity(item);
+  const sellQty = Math.max(1, Math.min(quantity, currentQty));
   const def = ITEM_DEFINITIONS[item.defId];
-  const value = def?.sellValue ?? 1;
-  account.gold += value;
-  return value;
+  const unitValue = def?.sellValue ?? 1;
+  const totalValue = unitValue * sellQty;
+
+  if (currentQty > sellQty) {
+    item.quantity = currentQty - sellQty;
+    item.updatedAtMs = Date.now();
+  } else {
+    char.bag.splice(idx, 1);
+  }
+  account.gold += totalValue;
+  return totalValue;
+}
+
+export function buyShopItem(
+  account: AccountState,
+  char: CharacterState,
+  defId: string,
+  quantity: number = 1
+): ActionResult {
+  const def = ITEM_DEFINITIONS[defId];
+  if (!def) return { ok: false, reason: 'Unknown item.' };
+  const unitPrice = def.buyValue ?? def.sellValue * 2;
+  const qty = Math.max(1, quantity);
+  const totalCost = unitPrice * qty;
+  if (account.gold < totalCost) {
+    return { ok: false, reason: `Not enough gold (need ${totalCost}g).` };
+  }
+
+  if (def.category === 'consumable') {
+    const inst = createItemInstance(defId, Date.now(), qty);
+    if (!addItemToBag(char, inst)) {
+      return { ok: false, reason: 'Character bag is full.' };
+    }
+  } else {
+    if (char.bag.length + qty > 40) {
+      return { ok: false, reason: 'Character bag is full.' };
+    }
+    for (let i = 0; i < qty; i++) {
+      addItemToBag(char, createItemInstance(defId));
+    }
+  }
+
+  account.gold -= totalCost;
+  return { ok: true };
+}
+
+export function getDefaultHotbar(char: CharacterState): HotbarEntry[] {
+  const slots: HotbarEntry[] = Array.from({ length: HOTBAR_SIZE }, () => null);
+  const classSkills = Object.values(SKILL_DEFINITIONS)
+    .filter(
+      (s) =>
+        s.id !== 'tutorial_world_ender' &&
+        s.classId === char.classId &&
+        s.type !== 'passive' &&
+        (char.skillRanks[s.id] ?? 0) > 0
+    )
+    .slice(0, 2);
+
+  classSkills.forEach((sk, i) => {
+    slots[i] = { kind: 'skill', id: sk.id };
+  });
+  if ((char.skillRanks.tutorial_world_ender ?? 0) > 0) {
+    slots[classSkills.length] = { kind: 'skill', id: 'tutorial_world_ender' };
+  }
+  return slots;
+}
+
+export function ensureCharacterHotbar(char: CharacterState): HotbarEntry[] {
+  if (!char.hotbar || char.hotbar.length !== HOTBAR_SIZE) {
+    char.hotbar = getDefaultHotbar(char);
+  }
+  // Keep tutorial_world_ender synced out when removed after leaving Tutorial Meadow
+  if ((char.skillRanks.tutorial_world_ender ?? 0) <= 0) {
+    for (let i = 0; i < char.hotbar.length; i++) {
+      const entry = char.hotbar[i];
+      if (entry?.kind === 'skill' && entry.id === 'tutorial_world_ender') {
+        char.hotbar[i] = null;
+      }
+    }
+  }
+  return char.hotbar;
+}
+
+export function equipConsumableToHotbar(
+  char: CharacterState,
+  itemUid: string,
+  slotIndex: number
+): ActionResult {
+  if (slotIndex < 0 || slotIndex >= HOTBAR_SIZE) {
+    return { ok: false, reason: 'Invalid hotbar slot.' };
+  }
+  const item = char.bag.find((i) => i.uid === itemUid);
+  if (!item) return { ok: false, reason: 'Item not found in bag.' };
+  const def = ITEM_DEFINITIONS[item.defId];
+  if (!def || def.category !== 'consumable' || def.consumableSubtype !== 'potion') {
+    return { ok: false, reason: 'Only potions can be equipped to the hotbar.' };
+  }
+  const hotbar = ensureCharacterHotbar(char);
+  hotbar[slotIndex] = { kind: 'consumable', defId: item.defId };
+  return { ok: true };
+}
+
+export function consumeHotbarPotion(
+  char: CharacterState,
+  defId: string
+): ActionResult {
+  const def = ITEM_DEFINITIONS[defId];
+  if (!def || def.category !== 'consumable' || def.consumableSubtype !== 'potion') {
+    return { ok: false, reason: 'Item is not a usable potion.' };
+  }
+  const idx = char.bag.findIndex((i) => i.defId === defId);
+  if (idx === -1) {
+    return { ok: false, reason: `Out of ${def.name}.` };
+  }
+
+  const stats = computeCharacterStats(char);
+  const hpGain = def.restoreEffect?.hp ?? 0;
+  const mpGain = def.restoreEffect?.mp ?? 0;
+  if (hpGain > 0 && mpGain === 0 && char.hp >= stats.maxHp) {
+    return { ok: false, reason: 'HP is already full.' };
+  }
+  if (mpGain > 0 && hpGain === 0 && char.mp >= stats.maxMp) {
+    return { ok: false, reason: 'MP is already full.' };
+  }
+
+  char.hp = Math.min(stats.maxHp, char.hp + hpGain);
+  char.mp = Math.min(stats.maxMp, char.mp + mpGain);
+
+  const item = char.bag[idx];
+  const qty = getItemQuantity(item);
+  if (qty > 1) {
+    item.quantity = qty - 1;
+    item.updatedAtMs = Date.now();
+  } else {
+    char.bag.splice(idx, 1);
+  }
+  return { ok: true };
 }
 
 export class LocalInventoryService implements IInventoryService {

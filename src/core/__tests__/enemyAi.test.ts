@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createEnemyAiRuntime,
   DEFAULT_ENEMY_AI_CONFIG,
+  isHitByGroundSlam,
   stepEnemyAi,
 } from '../systems/enemyAi';
 
@@ -305,5 +306,17 @@ describe('Enemy AI Overshoot, Turnaround, Deadzone & Role Split', () => {
     });
     expect(bump.state).toBe('overshoot');
     expect(bump.vx).toBeGreaterThan(85);
+  });
+
+  it('hits grounded players with Ground Slam and misses players who jump above the shockwave', () => {
+    const bossX = 800;
+    const bossGroundY = 720;
+
+    // Grounded player within range -> hit
+    expect(isHitByGroundSlam(bossX, bossGroundY, 880, 720, true, 150, 28)).toBe(true);
+    // Player jumped high enough (> 28px above ground) -> dodged
+    expect(isHitByGroundSlam(bossX, bossGroundY, 880, 680, false, 150, 28)).toBe(false);
+    // Grounded player outside horizontal range -> missed
+    expect(isHitByGroundSlam(bossX, bossGroundY, 980, 720, true, 150, 28)).toBe(false);
   });
 });

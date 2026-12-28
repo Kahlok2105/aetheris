@@ -7,16 +7,28 @@ import {
   type MapDefinition,
   type MonsterDef,
 } from '../../core/data/maps';
-import type { SkillDefinition } from '../../core/models/types';
+import type { ActionResult, SkillDefinition } from '../../core/models/types';
 import type { GameStore } from '../../core/store/gameStore';
 import { CombatStateMachine } from '../../core/systems/combatLogic';
 import {
   createEnemyAiRuntime,
+  isHitByGroundSlam,
   stepEnemyAi,
   type EnemyAiRuntime,
 } from '../../core/systems/enemyAi';
-import { addItemToBag, createItemInstance } from '../../core/systems/inventory';
+import {
+  addItemToBag,
+  consumeHotbarPotion,
+  createItemInstance,
+  ensureCharacterHotbar,
+} from '../../core/systems/inventory';
 import { grantCharacterXp, resetFromTutorial } from '../../core/systems/progression';
+import {
+  getAvailableQuestsForNpc,
+  getTurnInQuestsForNpc,
+  recordMonsterKill,
+  recordNpcTalk,
+} from '../../core/systems/quests';
 import {
   calculateDamage,
   computeCharacterStats,
@@ -37,9 +49,16 @@ interface LiveMonster {
   patrolRadius: number;
   ai: EnemyAiRuntime;
   telegraphCircle?: Phaser.GameObjects.Arc;
+  telegraphZone?: Phaser.GameObjects.Rectangle;
   dead: boolean;
   respawnTimer: number;
 }
+
+const MODAL_NPC_IDS = new Set([
+  'npc_elder_rowan',
+  'npc_merchant_lyra',
+  'npc_blacksmith_kael',
+]);
 
 export class WorldScene extends Phaser.Scene {
   private store!: GameStore;
@@ -47,6 +66,8 @@ export class WorldScene extends Phaser.Scene {
   private player!: Phaser.Physics.Arcade.Sprite;
   private platforms!: Phaser.Physics.Arcade.StaticGroup;
   private monsters: LiveMonster[] = [];
+  private npcMarkers = new Map<string, Phaser.GameObjects.Text>();
+  private npcInteractHandler?: (npcId: string) => void;
   private combatFsm = new CombatStateMachine();
 
   private facing = 1;
@@ -87,8 +108,28 @@ export class WorldScene extends Phaser.Scene {
       } else if (this.player) {
         const cls = CLASS_CONFIGS[curr.classId];
         this.player.setTint(Phaser.Display.Color.HexStringToColor(cls.colorHex).color);
+        this.refreshNpcMarkers();
       }
     });
+  }
+
+  public setNpcInteractHandler(handler: (npcId: string) => void): void {
+    this.npcInteractHandler = handler;
+  }
+
+  private refreshNpcMarkers(): void {
+    const char = this.store.getActiveCharacter();
+    for (const [npcId, marker] of this.npcMarkers.entries()) {
+      const turnIns = getTurnInQuestsForNpc(char, npcId);
+      const available = getAvailableQuestsForNpc(char, npcId);
+      if (turnIns.length > 0) {
+        marker.setText('?').setColor('#fde047').setVisible(true);
+      } else if (available.length > 0) {
+        marker.setText('!').setColor('#fde047').setVisible(true);
+      } else {
+        marker.setVisible(false);
+      }
+    }
   }
 
   /**
@@ -123,6 +164,7 @@ export class WorldScene extends Phaser.Scene {
   public loadMap(mapId: string, spawnX?: number, spawnY?: number): void {
     this.children.removeAll(true);
     this.monsters = [];
+    this.npcMarkers.clear();
     this.isClimbing = false;
 
     const map = MAP_DEFINITIONS[mapId] ?? MAP_DEFINITIONS.m1_training_meadow;
@@ -225,7 +267,20 @@ export class WorldScene extends Phaser.Scene {
       })
         .setOrigin(0.5)
         .setDepth(6);
+
+      const marker = this.addWorldText(npc.x, npc.y - 72, '', {
+        fontSize: '16px',
+        fontStyle: 'bold',
+        color: '#fde047',
+        stroke: '#0f172a',
+        strokeThickness: 3,
+      })
+        .setOrigin(0.5)
+        .setDepth(7)
+        .setVisible(false);
+      this.npcMarkers.set(npc.id, marker);
     }
+    this.refreshNpcMarkers();
 
     // Tutorial Signposts
     for (const hint of map.tutorialHints ?? []) {
@@ -397,19 +452,11 @@ export class WorldScene extends Phaser.Scene {
       this.jumpBufferTimer = 0.12; // 120ms jump input buffer
     }
 
-    // Queue manual skills (Slot 0 [1], Slot 1 [2/Shift], Slot 2 [3])
-    const hotbar = this.getHotbarSkills();
-    if (sharedInput.consumeSkillPressed(0) && hotbar[0]) {
-      this.combatFsm.queueSkill(hotbar[0]);
-    }
-    if (
-      (sharedInput.consumeSkillPressed(1) || sharedInput.consumeSkillPressed(3)) &&
-      hotbar[1]
-    ) {
-      this.combatFsm.queueSkill(hotbar[1]);
-    }
-    if (sharedInput.consumeSkillPressed(2) && hotbar[2]) {
-      this.combatFsm.queueSkill(hotbar[2]);
+    // Queue manual hotbar slots (keys 1-8)
+    for (let i = 0; i < 8; i++) {
+      if (sharedInput.consumeHotbarPressed(i)) {
+        this.activateHotbarSlot(i);
+      }
     }
 
     const overlappingLadder = this.currentMap.ladders.find(
@@ -461,7 +508,16 @@ export class WorldScene extends Phaser.Scene {
         (n) => Math.abs(this.player.x - n.x) < 48 && Math.abs(this.player.y - n.y) < 48
       );
       if (nearNpc) {
-        this.spawnFloatingText(nearNpc.x, nearNpc.y - 62, nearNpc.dialogue, '#bae6fd');
+        const questUpdates = recordNpcTalk(char, nearNpc.id);
+        if (questUpdates.length > 0) {
+          this.spawnFloatingText(nearNpc.x, nearNpc.y - 82, 'Quest Updated!', '#fde047');
+        }
+        this.store.notify();
+        if (MODAL_NPC_IDS.has(nearNpc.id) && this.npcInteractHandler) {
+          this.npcInteractHandler(nearNpc.id);
+        } else {
+          this.spawnFloatingText(nearNpc.x, nearNpc.y - 62, nearNpc.dialogue, '#bae6fd');
+        }
       }
     }
 
@@ -605,6 +661,41 @@ export class WorldScene extends Phaser.Scene {
     if (skill) this.combatFsm.queueSkill(skill);
   }
 
+  public activateHotbarSlot(slotIndex: number): ActionResult {
+    const char = this.store.getActiveCharacter();
+    const hotbar = ensureCharacterHotbar(char);
+    const entry = hotbar[slotIndex];
+    if (!entry) {
+      return { ok: false, reason: 'Hotbar slot is empty.' };
+    }
+    if (entry.kind === 'skill') {
+      const sk = SKILL_DEFINITIONS[entry.id];
+      if (!sk) return { ok: false, reason: 'Unknown skill.' };
+      const cd = this.combatFsm.skillCooldowns[sk.id] ?? 0;
+      if (cd > 0) {
+        return { ok: false, reason: `${sk.name} is on cooldown (${cd.toFixed(1)}s).` };
+      }
+      if (char.mp < sk.mpCost) {
+        return { ok: false, reason: `Not enough MP for ${sk.name} (${sk.mpCost} MP).` };
+      }
+      this.combatFsm.queueSkill(sk);
+      return { ok: true };
+    }
+
+    const res = consumeHotbarPotion(char, entry.defId);
+    if (res.ok) {
+      const def = ITEM_DEFINITIONS[entry.defId];
+      this.spawnFloatingText(
+        this.player.x,
+        this.player.y - 36,
+        def?.name ?? 'Potion!',
+        '#86efac'
+      );
+      this.store.notify();
+    }
+    return res;
+  }
+
   private executeSkillEffect(skill: SkillDefinition): void {
     const char = this.store.getActiveCharacter();
 
@@ -711,6 +802,10 @@ export class WorldScene extends Phaser.Scene {
       m.telegraphCircle.destroy();
       m.telegraphCircle = undefined;
     }
+    if (m.telegraphZone) {
+      m.telegraphZone.destroy();
+      m.telegraphZone = undefined;
+    }
 
     if (this.currentMap.disableRewards) {
       this.spawnFloatingText(
@@ -752,6 +847,16 @@ export class WorldScene extends Phaser.Scene {
           this.spawnFloatingText(m.sprite.x, m.sprite.y - 56, `Loot: ${def.name}`, '#c084fc');
         }
       }
+    }
+
+    const questUpdates = recordMonsterKill(char, m.def.id);
+    if (questUpdates.length > 0) {
+      this.spawnFloatingText(
+        this.player.x,
+        this.player.y - 70,
+        `Quest Progress: ${questUpdates[0]}`,
+        '#fde047'
+      );
     }
 
     this.store.notify();
@@ -813,6 +918,7 @@ export class WorldScene extends Phaser.Scene {
       boundsById.set(m.id, bounds);
 
       const mBody = m.sprite.body as Phaser.Physics.Arcade.Body;
+      const isGroundSlamBoss = m.def.id === 'moss_golem';
       const step = stepEnemyAi(m.ai, {
         dt,
         enemyX: m.sprite.x,
@@ -825,6 +931,13 @@ export class WorldScene extends Phaser.Scene {
         minX: bounds.minX,
         maxX: bounds.maxX,
         canPlayerBeHit: this.invulnTimer <= 0,
+        config: isGroundSlamBoss
+          ? {
+              telegraphRangePx: 145,
+              telegraphDurationSec: 1.1,
+              telegraphCooldownSec: 3.6,
+            }
+          : undefined,
       });
 
       mBody.setVelocityX(step.vx);
@@ -840,9 +953,33 @@ export class WorldScene extends Phaser.Scene {
       if (step.triggerTelegraphStart) {
         if (m.telegraphCircle) {
           m.telegraphCircle.destroy();
+          m.telegraphCircle = undefined;
         }
-        m.telegraphCircle = this.add.circle(m.sprite.x, m.sprite.y + 6, 80, 0xef4444, 0.22);
-        m.telegraphCircle.setStrokeStyle(2, 0xf87171);
+        if (m.telegraphZone) {
+          m.telegraphZone.destroy();
+          m.telegraphZone = undefined;
+        }
+        if (isGroundSlamBoss) {
+          const groundY = m.sprite.y + m.def.height * 0.5;
+          m.telegraphZone = this.add.rectangle(
+            m.sprite.x,
+            groundY - 12,
+            300,
+            24,
+            0xf59e0b,
+            0.28
+          );
+          m.telegraphZone.setStrokeStyle(2, 0xfef08a);
+          this.spawnFloatingText(
+            m.sprite.x,
+            m.sprite.y - m.def.height * 0.5 - 34,
+            'GROUND SLAM — JUMP!',
+            '#fbbf24'
+          );
+        } else {
+          m.telegraphCircle = this.add.circle(m.sprite.x, m.sprite.y + 6, 80, 0xef4444, 0.22);
+          m.telegraphCircle.setStrokeStyle(2, 0xf87171);
+        }
       }
 
       if (step.triggerTelegraphHit) {
@@ -850,14 +987,54 @@ export class WorldScene extends Phaser.Scene {
           m.telegraphCircle.destroy();
           m.telegraphCircle = undefined;
         }
-        const distToPlayer = Phaser.Math.Distance.Between(
-          m.sprite.x,
-          m.sprite.y,
-          this.player.x,
-          this.player.y
-        );
-        if (distToPlayer < 85 && this.invulnTimer <= 0) {
-          this.applyPlayerDamage(Math.round(m.def.attack * 1.4), stats.defense, stats.maxHp);
+        if (m.telegraphZone) {
+          m.telegraphZone.destroy();
+          m.telegraphZone = undefined;
+        }
+
+        if (isGroundSlamBoss) {
+          const groundY = m.sprite.y + m.def.height * 0.5;
+          const pBody = this.player.body as Phaser.Physics.Arcade.Body;
+          const shockwave = this.add.rectangle(
+            m.sprite.x,
+            groundY - 10,
+            300,
+            20,
+            0xf97316,
+            0.55
+          );
+          this.tweens.add({
+            targets: shockwave,
+            scaleX: 1.12,
+            alpha: 0,
+            duration: 280,
+            onComplete: () => shockwave.destroy(),
+          });
+
+          const slamHit = isHitByGroundSlam(
+            m.sprite.x,
+            groundY,
+            this.player.x,
+            pBody.bottom,
+            pBody.blocked.down,
+            150,
+            28
+          );
+          if (slamHit && this.invulnTimer <= 0) {
+            this.applyPlayerDamage(Math.round(m.def.attack * 1.6), stats.defense, stats.maxHp);
+          } else if (Math.abs(this.player.x - m.sprite.x) <= 150) {
+            this.spawnFloatingText(this.player.x, this.player.y - 36, 'DODGED!', '#86efac');
+          }
+        } else {
+          const distToPlayer = Phaser.Math.Distance.Between(
+            m.sprite.x,
+            m.sprite.y,
+            this.player.x,
+            this.player.y
+          );
+          if (distToPlayer < 85 && this.invulnTimer <= 0) {
+            this.applyPlayerDamage(Math.round(m.def.attack * 1.4), stats.defense, stats.maxHp);
+          }
         }
       }
 

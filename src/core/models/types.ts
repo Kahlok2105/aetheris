@@ -78,6 +78,8 @@ export interface CombatStats {
   attackRange: number; // pixels
 }
 
+export type ConsumableSubtype = 'potion' | 'scroll';
+
 export interface ItemDefinition {
   id: string;
   name: string;
@@ -91,6 +93,12 @@ export interface ItemDefinition {
   statBonuses?: Partial<CombatStats>;
   attrBonuses?: Partial<AttributeStats>;
   sellValue: number;
+  buyValue?: number;
+  consumableSubtype?: ConsumableSubtype;
+  restoreEffect?: {
+    hp?: number;
+    mp?: number;
+  };
 }
 
 export interface ItemInstance {
@@ -98,7 +106,43 @@ export interface ItemInstance {
   defId: string;
   tradable: boolean;
   updatedAtMs: number;
+  quantity?: number;
   bonusStats?: Partial<CombatStats>;
+}
+
+export type HotbarEntry =
+  | { kind: 'skill'; id: string }
+  | { kind: 'consumable'; defId: string }
+  | null;
+
+export type QuestObjectiveType = 'talk_npc' | 'buy_item' | 'kill_monster';
+
+export interface QuestObjectiveDef {
+  id: string;
+  type: QuestObjectiveType;
+  targetId: string;
+  label: string;
+  requiredCount: number;
+}
+
+export interface QuestDefinition {
+  id: string;
+  title: string;
+  description: string;
+  giverNpcId: string;
+  turnInNpcId: string;
+  nextQuestId?: string;
+  objectives: QuestObjectiveDef[];
+  rewards: {
+    xp: number;
+    gold: number;
+    itemIds?: string[];
+  };
+}
+
+export interface QuestProgress {
+  status: 'active' | 'completed';
+  counts: Record<string, number>;
 }
 
 export type SkillType = 'active' | 'mobility' | 'passive';
@@ -163,6 +207,8 @@ export interface CharacterState {
   skillRanks: Record<string, number>;
   equipment: Partial<Record<EquipSlot, ItemInstance>>;
   bag: ItemInstance[];
+  hotbar?: HotbarEntry[];
+  questProgress?: Record<string, QuestProgress>;
   currentMapId: string;
   idleAssignment: IdleAssignment | null;
 }

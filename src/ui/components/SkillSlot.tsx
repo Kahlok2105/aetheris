@@ -7,6 +7,7 @@ export interface SkillSlotProps {
   baseCooldownSec?: number;
   currentMp?: number;
   cooldownSec?: number;
+  quantity?: number;
   disabled?: boolean;
   empty?: boolean;
   onActivate?: () => void;
@@ -65,6 +66,19 @@ function renderSkillIcon(skillId?: string, name?: string) {
           />
         </svg>
       );
+    case 'con_hp_potion_s':
+    case 'con_mp_potion_s':
+      return (
+        <svg viewBox="0 0 24 24" class="skill-slot__svg" aria-hidden="true">
+          <path
+            d="M9 3H15V6L18 11V19C18 20.1 17.1 21 16 21H8C6.9 21 6 20.1 6 19V11L9 6V3Z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          />
+          <path d="M7 14H17V19H7V14Z" fill="currentColor" />
+        </svg>
+      );
     default:
       return (
         <span class="skill-slot__glyph" aria-hidden="true">
@@ -83,6 +97,7 @@ export function SkillSlot({
   baseCooldownSec,
   currentMp = 0,
   cooldownSec = 0,
+  quantity,
   disabled = false,
   empty = false,
   onActivate,
@@ -147,6 +162,9 @@ export function SkillSlot({
       >
         <span class="skill-slot__key">{hotkey}</span>
         <span class="skill-slot__icon">{renderSkillIcon(skillId, name)}</span>
+        {quantity !== undefined && (
+          <span class="skill-slot__qty tabular-nums">x{quantity}</span>
+        )}
         {statusText && (
           <span class="skill-slot__status tabular-nums">{statusText}</span>
         )}

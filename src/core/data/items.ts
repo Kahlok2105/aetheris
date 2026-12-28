@@ -14,6 +14,7 @@ export const ITEM_DEFINITIONS: Record<string, ItemDefinition> = {
     description: 'A dependable steel blade for frontline squires.',
     statBonuses: { attack: 6 },
     sellValue: 15,
+    buyValue: 40,
   },
   wpn_oak_longbow: {
     id: 'wpn_oak_longbow',
@@ -27,6 +28,7 @@ export const ITEM_DEFINITIONS: Record<string, ItemDefinition> = {
     description: 'Lightweight bow strung with sinew.',
     statBonuses: { attack: 5, attackSpeed: 0.08 },
     sellValue: 15,
+    buyValue: 40,
   },
   wpn_ash_staff: {
     id: 'wpn_ash_staff',
@@ -40,6 +42,7 @@ export const ITEM_DEFINITIONS: Record<string, ItemDefinition> = {
     description: 'Channels ambient aether into focused bolts.',
     statBonuses: { attack: 6, maxMp: 15 },
     sellValue: 15,
+    buyValue: 40,
   },
   wpn_moss_greatsword: {
     id: 'wpn_moss_greatsword',
@@ -79,6 +82,7 @@ export const ITEM_DEFINITIONS: Record<string, ItemDefinition> = {
     description: 'Simple stitched cap offering light protection.',
     statBonuses: { defense: 2, maxHp: 10 },
     sellValue: 10,
+    buyValue: 25,
   },
   eq_linen_tunic: {
     id: 'eq_linen_tunic',
@@ -90,6 +94,7 @@ export const ITEM_DEFINITIONS: Record<string, ItemDefinition> = {
     description: 'Reinforced travel top.',
     statBonuses: { defense: 4, maxHp: 15 },
     sellValue: 14,
+    buyValue: 35,
   },
   eq_canvas_trousers: {
     id: 'eq_canvas_trousers',
@@ -101,6 +106,7 @@ export const ITEM_DEFINITIONS: Record<string, ItemDefinition> = {
     description: 'Built for climbing ropes and rough terrain.',
     statBonuses: { defense: 3, evasion: 0.02 },
     sellValue: 12,
+    buyValue: 30,
   },
   eq_work_gloves: {
     id: 'eq_work_gloves',
@@ -112,6 +118,7 @@ export const ITEM_DEFINITIONS: Record<string, ItemDefinition> = {
     description: 'Improves weapon grip and precision.',
     statBonuses: { attack: 2, critChance: 0.02 },
     sellValue: 18,
+    buyValue: 45,
   },
   eq_swift_boots: {
     id: 'eq_swift_boots',
@@ -123,6 +130,7 @@ export const ITEM_DEFINITIONS: Record<string, ItemDefinition> = {
     description: 'Light soles for faster platforming.',
     statBonuses: { moveSpeed: 18, jumpForce: 15 },
     sellValue: 20,
+    buyValue: 50,
   },
   eq_maple_cape: {
     id: 'eq_maple_cape',
@@ -234,5 +242,53 @@ export const ITEM_DEFINITIONS: Record<string, ItemDefinition> = {
     tradable: false,
     description: 'Untradable core from the Moss Golem.',
     sellValue: 35,
+  },
+
+  // === CONSUMABLES (Potions & Scrolls) ===
+  con_hp_potion_s: {
+    id: 'con_hp_potion_s',
+    name: 'Minor HP Potion',
+    category: 'consumable',
+    consumableSubtype: 'potion',
+    rarity: 'common',
+    tradable: true,
+    description: 'Restores 60 HP when used from the hotbar.',
+    restoreEffect: { hp: 60 },
+    sellValue: 7,
+    buyValue: 15,
+  },
+  con_mp_potion_s: {
+    id: 'con_mp_potion_s',
+    name: 'Minor MP Potion',
+    category: 'consumable',
+    consumableSubtype: 'potion',
+    rarity: 'common',
+    tradable: true,
+    description: 'Restores 35 MP when used from the hotbar.',
+    restoreEffect: { mp: 35 },
+    sellValue: 7,
+    buyValue: 15,
+  },
+  con_scroll_weapon: {
+    id: 'con_scroll_weapon',
+    name: 'Weapon Enhancement Scroll',
+    category: 'consumable',
+    consumableSubtype: 'scroll',
+    rarity: 'uncommon',
+    tradable: true,
+    description: 'Forging scroll used by the Blacksmith to upgrade weapons.',
+    sellValue: 20,
+    buyValue: 40,
+  },
+  con_scroll_armor: {
+    id: 'con_scroll_armor',
+    name: 'Armor Enhancement Scroll',
+    category: 'consumable',
+    consumableSubtype: 'scroll',
+    rarity: 'uncommon',
+    tradable: true,
+    description: 'Forging scroll used by the Blacksmith to upgrade armor.',
+    sellValue: 17,
+    buyValue: 35,
   },
 };

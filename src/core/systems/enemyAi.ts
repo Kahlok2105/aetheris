@@ -96,6 +96,24 @@ export function createEnemyAiRuntime(
   };
 }
 
+export function isHitByGroundSlam(
+  bossX: number,
+  bossGroundY: number,
+  playerX: number,
+  playerBottomY: number,
+  playerOnGround: boolean,
+  slamRangePx: number = 150,
+  slamHeightPx: number = 28
+): boolean {
+  if (Math.abs(playerX - bossX) > slamRangePx) {
+    return false;
+  }
+  if (!playerOnGround && bossGroundY - playerBottomY > slamHeightPx) {
+    return false;
+  }
+  return true;
+}
+
 export function stepEnemyAi(
   runtime: EnemyAiRuntime,
   input: EnemyAiStepInput
