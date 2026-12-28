@@ -430,4 +430,20 @@ export const SKILL_DEFINITIONS: Record<string, SkillDefinition> = {
     knockbackPx: 130,
     description: '1st Job: Release a ring of arcane energy around yourself.',
   },
+
+  // === TUTORIAL SANDBOX SKILL ===
+  tutorial_world_ender: {
+    id: 'tutorial_world_ender',
+    name: 'World Ender',
+    classId: 'vanguard',
+    requiredJobTier: 0,
+    type: 'active',
+    maxRank: 1,
+    mpCost: 10,
+    cooldownSec: 4.0,
+    damageMultiplier: 999,
+    rangePx: 9999,
+    knockbackPx: 220,
+    description: 'Tutorial Skill: Unleash an apocalyptic shockwave hitting every monster on the map.',
+  },
 };

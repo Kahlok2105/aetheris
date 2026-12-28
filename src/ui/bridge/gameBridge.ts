@@ -10,7 +10,11 @@ import {
   type EquipSlot,
   type SkillDefinition,
 } from '../../core/models/types';
-import type { GameStore } from '../../core/store/gameStore';
+import {
+  createInitialAccount,
+  type GameStore,
+} from '../../core/store/gameStore';
+import { saveAccountToStorage } from '../../platform/storage';
 import {
   equipItemFromBag,
   sellBagItem,
@@ -20,6 +24,20 @@ import { allocateAttribute } from '../../core/systems/progression';
 import { computeCharacterStats, xpForNextLevel } from '../../core/systems/stats';
 import type { PhaserAppHandle } from '../../game/PhaserGame';
 import { sharedInput } from '../../game/input/InputManager';
+
+export interface MinimapSnapshot {
+  mapId: string;
+  mapName: string;
+  isSafeZone: boolean;
+  width: number;
+  height: number;
+  platforms: Array<{ x: number; y: number; width: number; oneWay: boolean }>;
+  ladders: Array<{ x: number; topY: number; bottomY: number }>;
+  portals: Array<{ x: number; y: number; label: string }>;
+  npcs: Array<{ x: number; y: number; name: string }>;
+  player: { x: number; y: number };
+  monsters: Array<{ x: number; y: number; isBoss?: boolean }>;
+}
 
 export interface UiSnapshot {
   account: AccountState;
@@ -36,11 +54,13 @@ export interface UiSnapshot {
 export interface UiBridge {
   subscribe(listener: () => void): () => void;
   getSnapshot(): UiSnapshot;
+  getMinimapState(): MinimapSnapshot | null;
   activateSkill(skillId: string): ActionResult;
   equipItem(uid: string): ActionResult;
   unequipSlot(slot: EquipSlot): ActionResult;
   sellItem(uid: string): ActionResult;
   allocateAttribute(stat: keyof AttributeStats, amount?: number): ActionResult;
+  resetProfile(): ActionResult;
   setTouchDirection(dir: 'left' | 'right' | 'up' | 'down', active: boolean): void;
   triggerJump(): void;
   setInputPaused(paused: boolean): void;
@@ -52,7 +72,7 @@ export function createGameBridge(
 ): UiBridge {
   const getFallbackSkills = (char: CharacterState): SkillDefinition[] => {
     return Object.keys(char.skillRanks)
-      .slice(0, 2)
+      .slice(0, 3)
       .map((id) => SKILL_DEFINITIONS[id])
       .filter((sk): sk is SkillDefinition => Boolean(sk));
   };
@@ -89,6 +109,54 @@ export function createGameBridge(
         mapName,
         hotbarSkills,
         cooldowns,
+      };
+    },
+
+    getMinimapState(): MinimapSnapshot | null {
+      const worldScene = phaserHandle.getWorldScene();
+      const live = worldScene?.getMinimapState();
+      if (live) {
+        return live;
+      }
+
+      const char = store.getActiveCharacter();
+      const map = MAP_DEFINITIONS[char.currentMapId];
+      if (!map) {
+        return null;
+      }
+
+      return {
+        mapId: map.id,
+        mapName: map.name,
+        isSafeZone: map.isSafeZone,
+        width: map.width,
+        height: map.height,
+        platforms: map.platforms.map((p) => ({
+          x: p.x,
+          y: p.y,
+          width: p.width,
+          oneWay: p.oneWay,
+        })),
+        ladders: map.ladders.map((l) => ({
+          x: l.x,
+          topY: l.topY,
+          bottomY: l.bottomY,
+        })),
+        portals: map.portals.map((p) => ({
+          x: p.x,
+          y: p.y,
+          label: p.label,
+        })),
+        npcs: (map.npcs ?? []).map((n) => ({
+          x: n.x,
+          y: n.y,
+          name: n.name,
+        })),
+        player: {
+          x: map.defaultSpawn.x,
+          y: map.defaultSpawn.y,
+        },
+        monsters: [],
       };
     },
 
@@ -145,6 +213,15 @@ export function createGameBridge(
         return { ok: false, reason: 'No unspent attribute points available.' };
       }
       store.notify();
+      return { ok: true };
+    },
+
+    resetProfile(): ActionResult {
+      const fresh = createInitialAccount();
+      store.replaceState(fresh);
+      saveAccountToStorage(store);
+      const worldScene = phaserHandle.getWorldScene();
+      worldScene?.loadMap(fresh.characters[0].currentMapId);
       return { ok: true };
     },
 

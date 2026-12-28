@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SKILL_DEFINITIONS } from '../data/classes';
+import { MAP_DEFINITIONS } from '../data/maps';
 import { ALL_EQUIP_SLOTS, M1_ACTIVE_EQUIP_SLOTS } from '../models/types';
 import { createCharacter, createInitialAccount } from '../store/gameStore';
 import {
@@ -19,6 +20,7 @@ import {
   allocateSkillPoint,
   canAllocateSkill,
   grantCharacterXp,
+  resetFromTutorial,
 } from '../systems/progression';
 import {
   calculateDamage,
@@ -134,10 +136,43 @@ describe('Core RPG & Combat Systems (M0/M1)', () => {
     expect(transferBagItemToBank(account, hero, soulbound.uid).ok).toBe(false);
   });
 
+  it('spawns new characters in tutorial meadow at Lv.100 / 9999 stats and resets to Lv.1 / 0 stats on town entry', () => {
+    const hero = createCharacter('c_tut', 'Aiden', 'vanguard');
+    expect(hero.currentMapId).toBe('m1_training_meadow');
+    expect(hero.level).toBe(100);
+    expect(hero.attributes).toEqual({
+      strength: 9999,
+      agility: 9999,
+      luck: 9999,
+      vitality: 9999,
+      wisdom: 9999,
+    });
+    expect(hero.skillRanks.tutorial_world_ender).toBe(1);
+    expect(MAP_DEFINITIONS.m1_training_meadow.disableRewards).toBe(true);
+    expect(MAP_DEFINITIONS.m1_training_meadow.portals[0]?.targetMapId).toBe('town_maple_grove');
+
+    resetFromTutorial(hero);
+    expect(hero.level).toBe(1);
+    expect(hero.xp).toBe(0);
+    expect(hero.attributes).toEqual({
+      strength: 0,
+      agility: 0,
+      luck: 0,
+      vitality: 0,
+      wisdom: 0,
+    });
+    expect(hero.skillRanks.tutorial_world_ender).toBeUndefined();
+    const lv1Stats = computeCharacterStats(hero);
+    expect(hero.hp).toBe(lv1Stats.maxHp);
+    expect(hero.mp).toBe(lv1Stats.maxMp);
+  });
+
   it('allocates attributes independently, enforces skill branches, and caps offline time', () => {
     const hero = createCharacter('c1', 'Aiden', 'vanguard');
+    resetFromTutorial(hero);
+    hero.unspentAttrPoints = 3;
     expect(allocateAttribute(hero, 'luck', 2)).toBe(true);
-    expect(hero.attributes.luck).toBe(7);
+    expect(hero.attributes.luck).toBe(2);
 
     hero.unspentSkillPoints = 4;
     expect(allocateSkillPoint(hero, 'vg_branch_iron')).toBe(true);
@@ -149,6 +184,7 @@ describe('Core RPG & Combat Systems (M0/M1)', () => {
 
     const startMs = 1_000_000;
     const account = createInitialAccount(startMs);
+    resetFromTutorial(account.characters[0]);
     account.characters[0].idleAssignment = {
       activity: 'mining',
       zoneId: 'idle_copper_mine',

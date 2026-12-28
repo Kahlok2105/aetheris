@@ -55,10 +55,27 @@ export interface ResourceNodeDef {
   materialId: string;
 }
 
+export interface TutorialHintDef {
+  x: number;
+  y: number;
+  title: string;
+  body: string;
+}
+
+export interface NpcDef {
+  id: string;
+  name: string;
+  role: string;
+  x: number;
+  y: number;
+  dialogue: string;
+}
+
 export interface MapDefinition {
   id: string;
   name: string;
   isSafeZone: boolean;
+  disableRewards?: boolean;
   recommendedLevel: number;
   width: number;
   height: number;
@@ -70,6 +87,8 @@ export interface MapDefinition {
   portals: PortalDef[];
   spawns: MapSpawnDef[];
   resourceNodes: ResourceNodeDef[];
+  tutorialHints?: TutorialHintDef[];
+  npcs?: NpcDef[];
 }
 
 export interface IdleZoneConfig {
@@ -168,14 +187,15 @@ export const MONSTER_DEFINITIONS: Record<string, MonsterDef> = {
 export const MAP_DEFINITIONS: Record<string, MapDefinition> = {
   m1_training_meadow: {
     id: 'm1_training_meadow',
-    name: 'M1: Verdant Training Grounds',
+    name: 'Tutorial Meadow (Sandbox)',
     isSafeZone: false,
+    disableRewards: true,
     recommendedLevel: 1,
     width: 1400,
     height: 720,
     skyTopHex: '#1b2845',
     skyBottomHex: '#3a6073',
-    defaultSpawn: { x: 180, y: 580 },
+    defaultSpawn: { x: 140, y: 580 },
     platforms: [
       { x: 0, y: 640, width: 1400, oneWay: false },
       { x: 220, y: 510, width: 320, oneWay: true },
@@ -183,7 +203,16 @@ export const MAP_DEFINITIONS: Record<string, MapDefinition> = {
       { x: 960, y: 540, width: 300, oneWay: true },
     ],
     ladders: [{ x: 380, topY: 510, bottomY: 640 }],
-    portals: [],
+    portals: [
+      {
+        x: 1320,
+        y: 600,
+        targetMapId: 'town_maple_grove',
+        targetX: 140,
+        targetY: 580,
+        label: 'To Maple Grove Town',
+      },
+    ],
     spawns: [
       { monsterId: 'meadow_slime', x: 520, y: 600, patrolRadius: 150 },
       { monsterId: 'meadow_slime', x: 360, y: 470, patrolRadius: 110 },
@@ -192,6 +221,32 @@ export const MAP_DEFINITIONS: Record<string, MapDefinition> = {
       { monsterId: 'stone_boar', x: 1120, y: 500, patrolRadius: 110 },
     ],
     resourceNodes: [],
+    tutorialHints: [
+      {
+        x: 150,
+        y: 550,
+        title: '1. Walk & Jump',
+        body: 'A/D or Arrows to walk · Space/Up to jump',
+      },
+      {
+        x: 380,
+        y: 445,
+        title: '2. Ladders & Down Jump',
+        body: 'W/S on ladder · S+Space to drop through',
+      },
+      {
+        x: 720,
+        y: 550,
+        title: '3. Combat & World Ender',
+        body: 'Auto-attack near mobs · Press 1, 2, or 3 (World Ender!)',
+      },
+      {
+        x: 1250,
+        y: 520,
+        title: '4. Enter Town',
+        body: 'Press E or Up at portal to start at Lv.1',
+      },
+    ],
   },
   town_maple_grove: {
     id: 'town_maple_grove',
@@ -229,6 +284,32 @@ export const MAP_DEFINITIONS: Record<string, MapDefinition> = {
         x: 680,
         y: 410,
         materialId: 'mat_sunleaf_herb',
+      },
+    ],
+    npcs: [
+      {
+        id: 'npc_elder_rowan',
+        name: 'Elder Rowan',
+        role: 'Town Guide',
+        x: 320,
+        y: 605,
+        dialogue: 'Welcome to Maple Grove! Head right to Green Meadow when ready.',
+      },
+      {
+        id: 'npc_blacksmith_kael',
+        name: 'Blacksmith Kael',
+        role: 'Equipment',
+        x: 640,
+        y: 605,
+        dialogue: 'Gear & forging services are setting up soon. Check Equipment in your HUD!',
+      },
+      {
+        id: 'npc_keeper_mira',
+        name: 'Keeper Mira',
+        role: 'Storage',
+        x: 920,
+        y: 605,
+        dialogue: 'Shared account bank vaults open in the next milestone.',
       },
     ],
   },

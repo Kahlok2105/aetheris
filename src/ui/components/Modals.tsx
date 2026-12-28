@@ -63,9 +63,11 @@ export function GameModals({
   onFeedback,
 }: ModalProps) {
   const [pendingSellUid, setPendingSellUid] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   useEffect(() => {
     setPendingSellUid(null);
+    setConfirmReset(false);
   }, [tab]);
 
   const { character: char, stats, className, jobName } = snapshot;
@@ -85,63 +87,99 @@ export function GameModals({
   return (
     <Modal open={tab !== 'none'} title={title} onClose={onClose}>
       {tab === 'character' && (
-        <div class="grid-2">
-          <div class="card">
-            <div class="row-between">
-              <strong>Attributes</strong>
-              <span class="text-accent text-small tabular-nums">
-                Unspent: {char.unspentAttrPoints}
+        <>
+          {confirmReset && (
+            <div class="confirm-bar" role="alert">
+              <span>
+                Clear your profile and return to <strong>Tutorial Meadow</strong>?
               </span>
+              <div class="row-actions">
+                <GameButton
+                  variant="danger"
+                  size="sm"
+                  onClick={() => {
+                    const res = bridge.resetProfile();
+                    setConfirmReset(false);
+                    onClose();
+                    onFeedback(res, 'Profile reset! Returned to Tutorial Meadow.');
+                  }}
+                >
+                  Confirm Reset
+                </GameButton>
+                <GameButton size="sm" onClick={() => setConfirmReset(false)}>
+                  Cancel
+                </GameButton>
+              </div>
             </div>
-            <div class="stat-list">
-              {ATTR_LIST.map(({ key, label, effect }) => (
-                <div class="row-between" key={key}>
-                  <span>
-                    {label}: <strong class="tabular-nums">{char.attributes[key]}</strong>{' '}
-                    <span class="text-muted text-small">({effect})</span>
-                  </span>
-                  <GameButton
-                    variant="primary"
-                    size="sm"
-                    disabled={char.unspentAttrPoints < 1}
-                    disabledReason="No unspent attribute points"
-                    aria-label={`Increase ${label} by 1`}
-                    onClick={() => {
-                      const res = bridge.allocateAttribute(key, 1);
-                      onFeedback(res);
-                    }}
-                  >
-                    +1
-                  </GameButton>
-                </div>
-              ))}
-            </div>
-          </div>
+          )}
 
-          <div class="card">
-            <strong>{jobName}</strong>
-            <div class="stat-list tabular-nums">
-              <div>
-                Max HP: {stats.maxHp} | Max MP: {stats.maxMp}
+          <div class="grid-2">
+            <div class="card">
+              <div class="row-between">
+                <strong>Attributes</strong>
+                <span class="text-accent text-small tabular-nums">
+                  Unspent: {char.unspentAttrPoints}
+                </span>
               </div>
-              <div>
-                Attack: {stats.attack} | Defense: {stats.defense}
+              <div class="stat-list">
+                {ATTR_LIST.map(({ key, label, effect }) => (
+                  <div class="row-between" key={key}>
+                    <span>
+                      {label}: <strong class="tabular-nums">{char.attributes[key]}</strong>{' '}
+                      <span class="text-muted text-small">({effect})</span>
+                    </span>
+                    <GameButton
+                      variant="primary"
+                      size="sm"
+                      disabled={char.unspentAttrPoints < 1}
+                      disabledReason="No unspent attribute points"
+                      aria-label={`Increase ${label} by 1`}
+                      onClick={() => {
+                        const res = bridge.allocateAttribute(key, 1);
+                        onFeedback(res);
+                      }}
+                    >
+                      +1
+                    </GameButton>
+                  </div>
+                ))}
               </div>
-              <div>Attack Speed: {stats.attackSpeed.toFixed(2)}/s</div>
-              <div>
-                Crit: {(stats.critChance * 100).toFixed(1)}% (
-                {stats.critMultiplier.toFixed(2)}x)
+            </div>
+
+            <div class="card">
+              <div class="row-between">
+                <strong>{jobName}</strong>
+                <GameButton
+                  variant="danger"
+                  size="sm"
+                  onClick={() => setConfirmReset(true)}
+                >
+                  Reset Profile
+                </GameButton>
               </div>
-              <div>
-                Move Speed: {Math.round(stats.moveSpeed)} | Evasion:{' '}
-                {(stats.evasion * 100).toFixed(1)}%
-              </div>
-              <div>
-                Cooldown Reduction: {(stats.cooldownReduction * 100).toFixed(1)}%
+              <div class="stat-list tabular-nums">
+                <div>
+                  Max HP: {stats.maxHp} | Max MP: {stats.maxMp}
+                </div>
+                <div>
+                  Attack: {stats.attack} | Defense: {stats.defense}
+                </div>
+                <div>Attack Speed: {stats.attackSpeed.toFixed(2)}/s</div>
+                <div>
+                  Crit: {(stats.critChance * 100).toFixed(1)}% (
+                  {stats.critMultiplier.toFixed(2)}x)
+                </div>
+                <div>
+                  Move Speed: {Math.round(stats.moveSpeed)} | Evasion:{' '}
+                  {(stats.evasion * 100).toFixed(1)}%
+                </div>
+                <div>
+                  Cooldown Reduction: {(stats.cooldownReduction * 100).toFixed(1)}%
+                </div>
               </div>
             </div>
           </div>
-        </div>
+        </>
       )}
 
       {tab === 'inventory' && (

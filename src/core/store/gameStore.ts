@@ -24,11 +24,11 @@ export function createCharacter(
     arcanist: 'wpn_ash_staff',
   };
 
-  // M1 starts with 2 manually activated skills for the melee archetype (Cleave + Shield Rush)
+  // M1 starts with 2 manually activated skills + tutorial World Ender skill
   const starterSkillsMap: Record<ClassId, Record<string, number>> = {
-    vanguard: { vg_cleave: 1, vg_dash: 1 },
-    marksman: { mk_piercing_shot: 1, mk_backstep: 1 },
-    arcanist: { ar_arcane_bolt: 1, ar_blink: 1 },
+    vanguard: { vg_cleave: 1, vg_dash: 1, tutorial_world_ender: 1 },
+    marksman: { mk_piercing_shot: 1, mk_backstep: 1, tutorial_world_ender: 1 },
+    arcanist: { ar_arcane_bolt: 1, ar_blink: 1, tutorial_world_ender: 1 },
   };
 
   const char: CharacterState = {
@@ -37,18 +37,18 @@ export function createCharacter(
     classId,
     jobId: `${classId}_0`,
     jobTier: 0,
-    level: 1,
+    level: 100,
     xp: 0,
     hp: 100,
     mp: 50,
-    unspentAttrPoints: 3,
-    unspentSkillPoints: 1,
+    unspentAttrPoints: 0,
+    unspentSkillPoints: 0,
     attributes: {
-      strength: classId === 'vanguard' ? 8 : 4,
-      agility: classId === 'marksman' ? 8 : 5,
-      luck: 5,
-      vitality: 6,
-      wisdom: classId === 'arcanist' ? 8 : 4,
+      strength: 9999,
+      agility: 9999,
+      luck: 9999,
+      vitality: 9999,
+      wisdom: 9999,
     },
     skillRanks: { ...starterSkillsMap[classId] },
     equipment: {

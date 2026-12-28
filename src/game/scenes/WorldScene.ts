@@ -16,7 +16,7 @@ import {
   type EnemyAiRuntime,
 } from '../../core/systems/enemyAi';
 import { addItemToBag, createItemInstance } from '../../core/systems/inventory';
-import { grantCharacterXp } from '../../core/systems/progression';
+import { grantCharacterXp, resetFromTutorial } from '../../core/systems/progression';
 import {
   calculateDamage,
   computeCharacterStats,
@@ -55,6 +55,7 @@ export class WorldScene extends Phaser.Scene {
   private coyoteTimer = 0;
   private invulnTimer = 0;
   private mpRegenTimer = 0;
+  private portalCooldown = 0;
   private lastCharacterId = '';
 
   constructor() {
@@ -130,11 +131,27 @@ export class WorldScene extends Phaser.Scene {
     for (const p of map.platforms) {
       const platColor = p.oneWay ? 0x92400e : 0x334155;
       const trimColor = p.oneWay ? 0xd97706 : 0x475569;
-      const rect = this.add.rectangle(p.x + p.width / 2, p.y + 10, p.width, 20, platColor);
+      const platHeight = p.oneWay ? 20 : Math.max(20, map.height - p.y);
+      const rect = this.add.rectangle(
+        p.x + p.width / 2,
+        p.y + platHeight / 2,
+        p.width,
+        platHeight,
+        platColor
+      );
+      if (!p.oneWay && platHeight > 24) {
+        const sub = this.add.graphics();
+        sub.fillStyle(0x1e293b, 0.55);
+        sub.fillRect(p.x, p.y + 22, p.width, platHeight - 22);
+        sub.lineStyle(1, 0x475569, 0.25);
+        for (let sx = p.x + 48; sx < p.x + p.width; sx += 64) {
+          sub.lineBetween(sx, p.y + 22, sx, p.y + platHeight);
+        }
+      }
       this.add.rectangle(p.x + p.width / 2, p.y + 2, p.width, 4, trimColor);
       this.physics.add.existing(rect, true);
       const body = rect.body as Phaser.Physics.Arcade.StaticBody;
-      body.setSize(p.width, 20);
+      body.setSize(p.width, platHeight);
       rect.setData('oneWay', p.oneWay);
       this.platforms.add(rect);
     }
@@ -147,6 +164,97 @@ export class WorldScene extends Phaser.Scene {
       for (let ry = l.topY + 12; ry < l.bottomY; ry += 18) {
         this.add.rectangle(l.x, ry, 18, 3, 0xf59e0b);
       }
+    }
+
+    // Town Safe-Zone Landmarks & Resource Nodes
+    if (map.isSafeZone) {
+      for (let lx = 180; lx < map.width - 120; lx += 320) {
+        this.add.rectangle(lx, 608, 6, 64, 0x475569);
+        this.add.circle(lx, 574, 10, 0xfef08a, 0.85);
+      }
+      this.add
+        .text(map.width / 2, 48, 'SAFE ZONE — No Combat', {
+          fontSize: '12px',
+          fontStyle: 'bold',
+          color: '#86efac',
+          backgroundColor: '#0f172a99',
+          padding: { x: 8, y: 4 },
+        })
+        .setOrigin(0.5);
+    }
+
+    for (const node of map.resourceNodes) {
+      const nodeColor = node.type === 'mining' ? 0x94a3b8 : 0x4ade80;
+      this.add.circle(node.x, node.y, 12, nodeColor, 0.9);
+      this.add
+        .text(node.x, node.y - 20, node.label, {
+          fontSize: '10px',
+          color: '#cbd5e1',
+          stroke: '#0f172a',
+          strokeThickness: 2,
+        })
+        .setOrigin(0.5);
+    }
+
+    // Town NPCs
+    for (const npc of map.npcs ?? []) {
+      this.add.rectangle(npc.x, npc.y, 24, 38, 0x38bdf8, 0.9).setDepth(5);
+      this.add.circle(npc.x, npc.y - 24, 8, 0xfde68a).setDepth(5);
+      this.add
+        .text(npc.x, npc.y - 44, `${npc.name}\n[${npc.role}] (E)`, {
+          fontSize: '10px',
+          align: 'center',
+          color: '#e0f2fe',
+          stroke: '#0f172a',
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5)
+        .setDepth(6);
+    }
+
+    // Tutorial Signposts
+    for (const hint of map.tutorialHints ?? []) {
+      this.add.rectangle(hint.x, hint.y + 18, 6, 36, 0x78350f).setDepth(2);
+      this.add.rectangle(hint.x, hint.y, 28, 18, 0xb45309).setDepth(2);
+      this.add
+        .text(hint.x, hint.y - 30, `${hint.title}\n${hint.body}`, {
+          fontSize: '11px',
+          align: 'center',
+          color: '#fef3c7',
+          backgroundColor: '#0f172acc',
+          padding: { x: 6, y: 4 },
+          stroke: '#0f172a',
+          strokeThickness: 2,
+        })
+        .setOrigin(0.5)
+        .setDepth(4);
+    }
+
+    // Portals
+    for (const portal of map.portals) {
+      const outer = this.add.ellipse(portal.x, portal.y, 44, 68, 0x38bdf8, 0.28);
+      outer.setStrokeStyle(3, 0x7dd3fc, 0.9);
+      this.add.ellipse(portal.x, portal.y, 24, 44, 0xe0f2fe, 0.55);
+      this.tweens.add({
+        targets: outer,
+        scaleX: 1.08,
+        scaleY: 1.06,
+        alpha: 0.45,
+        duration: 900,
+        yoyo: true,
+        repeat: -1,
+      });
+      this.add
+        .text(portal.x, portal.y - 50, `${portal.label}\n[E or ↑]`, {
+          fontSize: '11px',
+          align: 'center',
+          fontStyle: 'bold',
+          color: '#bae6fd',
+          stroke: '#0f172a',
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5)
+        .setDepth(6);
     }
 
     // Player
@@ -246,6 +354,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.dropThroughTimer > 0) this.dropThroughTimer -= dt;
     if (this.invulnTimer > 0) this.invulnTimer -= dt;
     if (this.jumpBufferTimer > 0) this.jumpBufferTimer -= dt;
+    if (this.portalCooldown > 0) this.portalCooldown -= dt;
 
     if (body.blocked.down) {
       this.coyoteTimer = 0.1;
@@ -265,11 +374,12 @@ export class WorldScene extends Phaser.Scene {
     const moveX = sharedInput.getMoveX();
     const upHeld = sharedInput.isUpHeld();
     const downHeld = sharedInput.isDownHeld();
+    const interactPressed = sharedInput.consumeInteractPressed();
     if (sharedInput.consumeJumpPressed()) {
       this.jumpBufferTimer = 0.12; // 120ms jump input buffer
     }
 
-    // Queue manual skills (2 skills in M1: Slot 0 [1] + Mobility [2/Shift])
+    // Queue manual skills (Slot 0 [1], Slot 1 [2/Shift], Slot 2 [3])
     const hotbar = this.getHotbarSkills();
     if (sharedInput.consumeSkillPressed(0) && hotbar[0]) {
       this.combatFsm.queueSkill(hotbar[0]);
@@ -280,6 +390,9 @@ export class WorldScene extends Phaser.Scene {
     ) {
       this.combatFsm.queueSkill(hotbar[1]);
     }
+    if (sharedInput.consumeSkillPressed(2) && hotbar[2]) {
+      this.combatFsm.queueSkill(hotbar[2]);
+    }
 
     const overlappingLadder = this.currentMap.ladders.find(
       (l) =>
@@ -287,6 +400,52 @@ export class WorldScene extends Phaser.Scene {
         this.player.y >= l.topY - 12 &&
         this.player.y <= l.bottomY + 10
     );
+
+    // Check Portal & NPC interaction
+    if (this.portalCooldown <= 0 && !this.isClimbing) {
+      const overlappingPortal = this.currentMap.portals.find(
+        (p) =>
+          Math.abs(this.player.x - p.x) < 34 &&
+          Math.abs(this.player.y - p.y) < 48
+      );
+      if (overlappingPortal && (interactPressed || (upHeld && !overlappingLadder))) {
+        const previousMapId = this.currentMap.id;
+        this.portalCooldown = 0.6;
+        if (
+          previousMapId === 'm1_training_meadow' &&
+          overlappingPortal.targetMapId === 'town_maple_grove'
+        ) {
+          resetFromTutorial(char);
+        }
+        this.loadMap(
+          overlappingPortal.targetMapId,
+          overlappingPortal.targetX,
+          overlappingPortal.targetY
+        );
+        if (
+          previousMapId === 'm1_training_meadow' &&
+          overlappingPortal.targetMapId === 'town_maple_grove'
+        ) {
+          this.spawnFloatingText(
+            this.player.x,
+            this.player.y - 46,
+            'Welcome to Maple Grove! Reset to Lv. 1',
+            '#fde047'
+          );
+        }
+        this.store.notify();
+        return;
+      }
+    }
+
+    if (interactPressed && this.currentMap.npcs?.length) {
+      const nearNpc = this.currentMap.npcs.find(
+        (n) => Math.abs(this.player.x - n.x) < 48 && Math.abs(this.player.y - n.y) < 48
+      );
+      if (nearNpc) {
+        this.spawnFloatingText(nearNpc.x, nearNpc.y - 62, nearNpc.dialogue, '#bae6fd');
+      }
+    }
 
     if (overlappingLadder && (upHeld || downHeld)) {
       this.isClimbing = true;
@@ -407,14 +566,20 @@ export class WorldScene extends Phaser.Scene {
 
   public getHotbarSkills(): SkillDefinition[] {
     const char = this.store.getActiveCharacter();
-    return Object.values(SKILL_DEFINITIONS)
+    const classSkills = Object.values(SKILL_DEFINITIONS)
       .filter(
         (s) =>
+          s.id !== 'tutorial_world_ender' &&
           s.classId === char.classId &&
           s.type !== 'passive' &&
           (char.skillRanks[s.id] ?? 0) > 0
       )
-      .slice(0, 2); // M1 scope: 2 manually activated skills
+      .slice(0, 2);
+
+    if ((char.skillRanks.tutorial_world_ender ?? 0) > 0) {
+      classSkills.push(SKILL_DEFINITIONS.tutorial_world_ender);
+    }
+    return classSkills;
   }
 
   public triggerSkillById(skillId: string): void {
@@ -424,6 +589,25 @@ export class WorldScene extends Phaser.Scene {
 
   private executeSkillEffect(skill: SkillDefinition): void {
     const char = this.store.getActiveCharacter();
+
+    if (skill.id === 'tutorial_world_ender') {
+      this.cameras.main.shake(320, 0.015);
+      this.spawnFloatingText(this.player.x, this.player.y - 44, 'WORLD ENDER!', '#f97316');
+      const nova = this.add.circle(this.player.x, this.player.y, 120, 0xf97316, 0.35);
+      nova.setStrokeStyle(4, 0xfef08a);
+      this.tweens.add({
+        targets: nova,
+        scale: 12,
+        alpha: 0,
+        duration: 450,
+        onComplete: () => nova.destroy(),
+      });
+      for (const m of this.monsters) {
+        if (m.dead) continue;
+        this.damageMonster(m, skill.damageMultiplier, skill.knockbackPx);
+      }
+      return;
+    }
 
     if (skill.type === 'mobility') {
       const body = this.player.body as Phaser.Physics.Arcade.Body;
@@ -508,6 +692,16 @@ export class WorldScene extends Phaser.Scene {
     if (m.telegraphCircle) {
       m.telegraphCircle.destroy();
       m.telegraphCircle = undefined;
+    }
+
+    if (this.currentMap.disableRewards) {
+      this.spawnFloatingText(
+        m.sprite.x,
+        m.sprite.y - 40,
+        'Tutorial: No XP/Drops',
+        '#cbd5e1'
+      );
+      return;
     }
 
     const account = this.store.getState();
@@ -751,5 +945,63 @@ export class WorldScene extends Phaser.Scene {
 
   public getMapName(): string {
     return this.currentMap?.name ?? '';
+  }
+
+  public getMinimapState(): {
+    mapId: string;
+    mapName: string;
+    isSafeZone: boolean;
+    width: number;
+    height: number;
+    platforms: Array<{ x: number; y: number; width: number; oneWay: boolean }>;
+    ladders: Array<{ x: number; topY: number; bottomY: number }>;
+    portals: Array<{ x: number; y: number; label: string }>;
+    npcs: Array<{ x: number; y: number; name: string }>;
+    player: { x: number; y: number };
+    monsters: Array<{ x: number; y: number; isBoss?: boolean }>;
+  } | null {
+    if (!this.currentMap || !this.player) {
+      return null;
+    }
+
+    return {
+      mapId: this.currentMap.id,
+      mapName: this.currentMap.name,
+      isSafeZone: this.currentMap.isSafeZone,
+      width: this.currentMap.width,
+      height: this.currentMap.height,
+      platforms: this.currentMap.platforms.map((p) => ({
+        x: p.x,
+        y: p.y,
+        width: p.width,
+        oneWay: p.oneWay,
+      })),
+      ladders: this.currentMap.ladders.map((l) => ({
+        x: l.x,
+        topY: l.topY,
+        bottomY: l.bottomY,
+      })),
+      portals: this.currentMap.portals.map((p) => ({
+        x: p.x,
+        y: p.y,
+        label: p.label,
+      })),
+      npcs: (this.currentMap.npcs ?? []).map((n) => ({
+        x: n.x,
+        y: n.y,
+        name: n.name,
+      })),
+      player: {
+        x: this.player.x,
+        y: this.player.y,
+      },
+      monsters: this.monsters
+        .filter((m) => !m.dead)
+        .map((m) => ({
+          x: m.sprite.x,
+          y: m.sprite.y,
+          isBoss: m.def.isBoss,
+        })),
+    };
   }
 }

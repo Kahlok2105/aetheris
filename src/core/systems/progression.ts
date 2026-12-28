@@ -118,3 +118,22 @@ export function advanceJob(char: CharacterState, targetJobId: string): boolean {
   char.mp = stats.maxMp;
   return true;
 }
+
+export function resetFromTutorial(char: CharacterState): void {
+  char.level = 1;
+  char.xp = 0;
+  char.unspentAttrPoints = 0;
+  char.unspentSkillPoints = 0;
+  char.attributes = {
+    strength: 0,
+    agility: 0,
+    luck: 0,
+    vitality: 0,
+    wisdom: 0,
+  };
+  delete char.skillRanks.tutorial_world_ender;
+
+  const stats = computeCharacterStats(char);
+  char.hp = stats.maxHp;
+  char.mp = stats.maxMp;
+}

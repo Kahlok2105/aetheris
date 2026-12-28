@@ -5,7 +5,7 @@ import { SKILL_DEFINITIONS } from '../../core/data/classes';
 import { GameStore } from '../../core/store/gameStore';
 import { computeCharacterStats, xpForNextLevel } from '../../core/systems/stats';
 import { App } from '../App';
-import type { UiBridge, UiSnapshot } from '../bridge/gameBridge';
+import type { MinimapSnapshot, UiBridge, UiSnapshot } from '../bridge/gameBridge';
 import { GameButton } from '../components/GameButton';
 import { Modal } from '../components/Modal';
 import { ProgressBar } from '../components/ProgressBar';
@@ -16,7 +16,33 @@ afterEach(() => {
   cleanup();
 });
 
-function createMockBridge(overrides?: Partial<UiSnapshot>): {
+function createMockMinimap(overrides?: Partial<MinimapSnapshot>): MinimapSnapshot {
+  return {
+    mapId: 'm1_training_meadow',
+    mapName: 'Training Meadow',
+    isSafeZone: false,
+    width: 1400,
+    height: 720,
+    platforms: [
+      { x: 0, y: 640, width: 1400, oneWay: false },
+      { x: 220, y: 510, width: 320, oneWay: true },
+    ],
+    ladders: [{ x: 380, topY: 510, bottomY: 640 }],
+    portals: [{ x: 1320, y: 600, label: 'To Maple Grove' }],
+    npcs: [{ x: 180, y: 610, name: 'Instructor' }],
+    player: { x: 140, y: 600 },
+    monsters: [
+      { x: 700, y: 600, isBoss: false },
+      { x: 1050, y: 500, isBoss: true },
+    ],
+    ...overrides,
+  };
+}
+
+function createMockBridge(
+  overrides?: Partial<UiSnapshot>,
+  minimapOverrides?: Partial<MinimapSnapshot> | null
+): {
   bridge: UiBridge;
   spies: {
     activateSkill: ReturnType<typeof vi.fn>;
@@ -24,6 +50,7 @@ function createMockBridge(overrides?: Partial<UiSnapshot>): {
     unequipSlot: ReturnType<typeof vi.fn>;
     sellItem: ReturnType<typeof vi.fn>;
     allocateAttribute: ReturnType<typeof vi.fn>;
+    resetProfile: ReturnType<typeof vi.fn>;
     setTouchDirection: ReturnType<typeof vi.fn>;
     triggerJump: ReturnType<typeof vi.fn>;
     setInputPaused: ReturnType<typeof vi.fn>;
@@ -38,6 +65,7 @@ function createMockBridge(overrides?: Partial<UiSnapshot>): {
     unequipSlot: vi.fn(() => ({ ok: true })),
     sellItem: vi.fn(() => ({ ok: true })),
     allocateAttribute: vi.fn(() => ({ ok: true })),
+    resetProfile: vi.fn(() => ({ ok: true })),
     setTouchDirection: vi.fn(),
     triggerJump: vi.fn(),
     setInputPaused: vi.fn(),
@@ -60,11 +88,14 @@ function createMockBridge(overrides?: Partial<UiSnapshot>): {
       cooldowns: {},
       ...overrides,
     }),
+    getMinimapState: () =>
+      minimapOverrides === null ? null : createMockMinimap(minimapOverrides),
     activateSkill: spies.activateSkill,
     equipItem: spies.equipItem,
     unequipSlot: spies.unequipSlot,
     sellItem: spies.sellItem,
     allocateAttribute: spies.allocateAttribute,
+    resetProfile: spies.resetProfile,
     setTouchDirection: spies.setTouchDirection,
     triggerJump: spies.triggerJump,
     setInputPaused: spies.setInputPaused,
@@ -124,6 +155,18 @@ describe('M0/M1 Shared UI Components', () => {
     );
     expect(screen.getByText('Cleave')).toBeTruthy();
     expect(screen.getByText('Low MP')).toBeTruthy();
+  });
+
+  it('renders inert empty SkillSlot with hotkey only and disabled state', () => {
+    const onActivate = vi.fn();
+    render(<SkillSlot empty hotkey="4" onActivate={onActivate} />);
+    const btn = screen.getByRole('button', { name: 'Empty skill slot 4' }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(btn.getAttribute('aria-disabled')).toBe('true');
+    expect(btn.className).toContain('skill-slot--empty');
+    expect(screen.getByText('4')).toBeTruthy();
+    fireEvent.click(btn);
+    expect(onActivate).not.toHaveBeenCalled();
   });
 
   it('closes Modal on Escape and sets ARIA dialog semantics', () => {
@@ -196,16 +239,79 @@ describe('M1 HUD & Modal Integration', () => {
     expect(spies.sellItem).toHaveBeenCalledTimes(1);
   });
 
-  it('places TouchControls on the left and SkillHotbar on the right when Touch Pad is toggled', () => {
-    const { bridge } = createMockBridge();
+  it('renders Minimap in .hud-top-right, unified .hud-dock in .hud-footer, and TouchControls in .hud-touch-layer when toggled', () => {
+    const { bridge } = createMockBridge(undefined, { isSafeZone: true });
     const { container } = render(<App bridge={bridge} />);
+
+    // Top-left is clean (no .hud-top-left)
+    expect(container.querySelector('.hud-top-left')).toBeNull();
+
+    // Minimap in .hud-top-right with Safe badge and radar markers
+    const topRight = container.querySelector('.hud-top-right');
+    expect(topRight?.querySelector('.minimap')).toBeTruthy();
+    expect(topRight?.textContent).toContain('Training Meadow');
+    expect(topRight?.textContent).toContain('Safe');
+    expect(topRight?.querySelector('.minimap__player')).toBeTruthy();
+    expect(topRight?.querySelector('.minimap__boss')).toBeTruthy();
+
+    // Unified .hud-dock inside .hud-footer
+    const footer = container.querySelector('.hud-footer');
+    const dock = footer?.querySelector('.hud-dock');
+    expect(dock).toBeTruthy();
+
+    // Status block with HP and MP bars
+    const status = dock?.querySelector('.hud-dock__status');
+    expect(status).toBeTruthy();
+    expect(status?.textContent).toContain('LV.');
+    expect(status?.querySelector('[role="progressbar"][aria-label="HP"]')).toBeTruthy();
+    expect(status?.querySelector('[role="progressbar"][aria-label="MP"]')).toBeTruthy();
+
+    // 8 WoW-style icon action bar slots (2 active skills + 6 empty slots including 8)
+    const actionbar = dock?.querySelector('.hud-dock__actionbar');
+    const skillGroup = actionbar?.querySelector('[role="group"][aria-label="Combat skills"]');
+    expect(skillGroup).toBeTruthy();
+    const slots = skillGroup?.querySelectorAll('.skill-slot');
+    expect(slots?.length).toBe(8);
+    const emptySlots = skillGroup?.querySelectorAll('.skill-slot--empty');
+    expect(emptySlots?.length).toBe(6);
+    expect(screen.getByRole('button', { name: 'Empty skill slot 4' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Empty skill slot 8' })).toBeTruthy();
+
+    // 6 compact menu buttons (3 top, 3 bottom)
+    const menu = dock?.querySelector('.hud-dock__menu');
+    expect(menu).toBeTruthy();
+    expect(menu?.querySelectorAll('button').length).toBe(6);
+    expect(menu?.textContent).toContain('Character');
+    expect(menu?.textContent).toContain('Equipment');
+    expect(menu?.textContent).toContain('Touch Pad');
+    expect(menu?.textContent).toContain('Skills');
+    expect(menu?.textContent).toContain('Bank');
+    expect(menu?.textContent).toContain('Idle');
+
+    // Full-width XP bar at bottom of dock
+    const exp = dock?.querySelector('.hud-dock__exp');
+    expect(exp?.querySelector('[role="progressbar"][aria-label="XP"]')).toBeTruthy();
+
+    // TouchControls not mounted until toggled
+    expect(container.querySelector('.hud-touch-layer')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Touch Pad' }));
 
-    const leftCluster = container.querySelector('.hud-bottom-left');
-    const rightCluster = container.querySelector('.hud-bottom-right');
-    expect(leftCluster?.querySelector('[aria-label="Movement controls"]')).toBeTruthy();
-    expect(leftCluster?.querySelector('[aria-label="Jump"]')).toBeTruthy();
-    expect(rightCluster?.querySelector('[aria-label="Combat skills"]')).toBeTruthy();
+    const touchLayer = container.querySelector('.hud-touch-layer');
+    expect(touchLayer?.querySelector('[aria-label="Movement controls"]')).toBeTruthy();
+    expect(touchLayer?.querySelector('[aria-label="Jump"]')).toBeTruthy();
+  });
+
+  it('requires confirmation before resetting profile and returning to Tutorial Meadow', () => {
+    const { bridge, spies } = createMockBridge();
+    render(<App bridge={bridge} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Character/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Profile' }));
+    expect(spies.resetProfile).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Reset' }));
+    expect(spies.resetProfile).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
