@@ -10,6 +10,11 @@ import {
 import type { SkillDefinition } from '../../core/models/types';
 import type { GameStore } from '../../core/store/gameStore';
 import { CombatStateMachine } from '../../core/systems/combatLogic';
+import {
+  createEnemyAiRuntime,
+  stepEnemyAi,
+  type EnemyAiRuntime,
+} from '../../core/systems/enemyAi';
 import { addItemToBag, createItemInstance } from '../../core/systems/inventory';
 import { grantCharacterXp } from '../../core/systems/progression';
 import {
@@ -29,9 +34,7 @@ interface LiveMonster {
   spawnX: number;
   spawnY: number;
   patrolRadius: number;
-  dir: number;
-  attackCooldown: number;
-  telegraphTimer: number;
+  ai: EnemyAiRuntime;
   telegraphCircle?: Phaser.GameObjects.Arc;
   dead: boolean;
   respawnTimer: number;
@@ -214,6 +217,9 @@ export class WorldScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
+    const role =
+      def.id === 'stone_boar' || Boolean(def.isBoss) ? 'telegraph' : 'rusher';
+
     this.monsters.push({
       id,
       def,
@@ -225,9 +231,7 @@ export class WorldScene extends Phaser.Scene {
       spawnX: x,
       spawnY: y,
       patrolRadius,
-      dir: 1,
-      attackCooldown: 0,
-      telegraphTimer: 0,
+      ai: createEnemyAiRuntime(role, 1),
       dead: false,
       respawnTimer: 0,
     });
@@ -541,9 +545,38 @@ export class WorldScene extends Phaser.Scene {
     this.store.notify();
   }
 
+  private getMonsterBounds(m: LiveMonster): { minX: number; maxX: number } {
+    const halfW = m.def.width * 0.5;
+    const leashRadius = Math.max(m.patrolRadius * 1.6, 260);
+    let minX = Math.max(halfW, m.spawnX - leashRadius);
+    let maxX = Math.min(this.currentMap.width - halfW, m.spawnX + leashRadius);
+
+    const bottom = m.sprite.y + m.def.height * 0.5;
+    for (const plat of this.currentMap.platforms) {
+      if (
+        Math.abs(bottom - plat.y) <= 14 &&
+        m.sprite.x >= plat.x - 8 &&
+        m.sprite.x <= plat.x + plat.width + 8
+      ) {
+        minX = Math.max(minX, plat.x + halfW + 2);
+        maxX = Math.min(maxX, plat.x + plat.width - halfW - 2);
+        break;
+      }
+    }
+
+    if (minX > maxX) {
+      const mid = (minX + maxX) * 0.5;
+      minX = mid;
+      maxX = mid;
+    }
+
+    return { minX, maxX };
+  }
+
   private updateMonsters(dt: number): void {
     const char = this.store.getActiveCharacter();
     const stats = computeCharacterStats(char);
+    const boundsById = new Map<string, { minX: number; maxX: number }>();
 
     for (const m of this.monsters) {
       if (m.dead) {
@@ -551,7 +584,10 @@ export class WorldScene extends Phaser.Scene {
         if (m.respawnTimer <= 0) {
           m.dead = false;
           m.hp = m.def.maxHp;
+          m.ai = createEnemyAiRuntime(m.ai.role, 1);
           m.sprite.setPosition(m.spawnX, m.spawnY);
+          m.sprite.setScale(1, 1);
+          m.sprite.setFlipX(false);
           m.sprite.setVisible(true);
           (m.sprite.body as Phaser.Physics.Arcade.Body).enable = true;
           m.hpBarBg.setVisible(true);
@@ -561,49 +597,94 @@ export class WorldScene extends Phaser.Scene {
         continue;
       }
 
-      if (m.attackCooldown > 0) m.attackCooldown -= dt;
-
-      const distToPlayer = Phaser.Math.Distance.Between(
-        m.sprite.x,
-        m.sprite.y,
-        this.player.x,
-        this.player.y
-      );
+      const bounds = this.getMonsterBounds(m);
+      boundsById.set(m.id, bounds);
 
       const mBody = m.sprite.body as Phaser.Physics.Arcade.Body;
-      const isTelegraphEnemy = m.def.id === 'stone_boar' || Boolean(m.def.isBoss);
+      const step = stepEnemyAi(m.ai, {
+        dt,
+        enemyX: m.sprite.x,
+        enemyY: m.sprite.y,
+        playerX: this.player.x,
+        playerY: this.player.y,
+        moveSpeed: m.def.moveSpeed,
+        spawnX: m.spawnX,
+        patrolRadius: m.patrolRadius,
+        minX: bounds.minX,
+        maxX: bounds.maxX,
+        canPlayerBeHit: this.invulnTimer <= 0,
+      });
 
-      if (isTelegraphEnemy && m.telegraphTimer > 0) {
-        m.telegraphTimer -= dt;
-        mBody.setVelocityX(0);
-        if (m.telegraphTimer <= 0) {
-          if (m.telegraphCircle) {
-            m.telegraphCircle.destroy();
-            m.telegraphCircle = undefined;
-          }
-          if (distToPlayer < 85 && this.invulnTimer <= 0) {
-            this.applyPlayerDamage(Math.round(m.def.attack * 1.4), stats.defense, stats.maxHp);
-          }
-        }
-      } else if (distToPlayer < 210) {
-        const dir = this.player.x >= m.sprite.x ? 1 : -1;
-        mBody.setVelocityX(dir * m.def.moveSpeed);
+      mBody.setVelocityX(step.vx);
+      m.sprite.setFlipX(step.facing < 0);
 
-        if (isTelegraphEnemy && distToPlayer < 75 && m.attackCooldown <= 0) {
-          m.telegraphTimer = 0.75;
-          m.attackCooldown = 3.2;
-          m.telegraphCircle = this.add.circle(m.sprite.x, m.sprite.y + 6, 80, 0xef4444, 0.22);
-          m.telegraphCircle.setStrokeStyle(2, 0xf87171);
-        } else if (!isTelegraphEnemy && distToPlayer < 38 && m.attackCooldown <= 0 && this.invulnTimer <= 0) {
-          m.attackCooldown = 1.4;
-          this.applyPlayerDamage(m.def.attack, stats.defense, stats.maxHp);
-        }
+      // Subtle squash cue during turnaround pause
+      if (step.state === 'turnaround') {
+        m.sprite.setScale(0.92, 1.06);
       } else {
-        if (m.sprite.x > m.spawnX + m.patrolRadius) m.dir = -1;
-        if (m.sprite.x < m.spawnX - m.patrolRadius) m.dir = 1;
-        mBody.setVelocityX(m.dir * m.def.moveSpeed * 0.6);
+        m.sprite.setScale(1, 1);
       }
 
+      if (step.triggerTelegraphStart) {
+        if (m.telegraphCircle) {
+          m.telegraphCircle.destroy();
+        }
+        m.telegraphCircle = this.add.circle(m.sprite.x, m.sprite.y + 6, 80, 0xef4444, 0.22);
+        m.telegraphCircle.setStrokeStyle(2, 0xf87171);
+      }
+
+      if (step.triggerTelegraphHit) {
+        if (m.telegraphCircle) {
+          m.telegraphCircle.destroy();
+          m.telegraphCircle = undefined;
+        }
+        const distToPlayer = Phaser.Math.Distance.Between(
+          m.sprite.x,
+          m.sprite.y,
+          this.player.x,
+          this.player.y
+        );
+        if (distToPlayer < 85 && this.invulnTimer <= 0) {
+          this.applyPlayerDamage(Math.round(m.def.attack * 1.4), stats.defense, stats.maxHp);
+        }
+      }
+
+      if (step.triggerMeleeHit && this.invulnTimer <= 0) {
+        this.applyPlayerDamage(m.def.attack, stats.defense, stats.maxHp);
+      }
+    }
+
+    // Gentle enemy-vs-enemy horizontal separation (never mutates AI facing or overshoot/turnaround state)
+    for (let i = 0; i < this.monsters.length; i++) {
+      const a = this.monsters[i];
+      if (a.dead) continue;
+      for (let j = i + 1; j < this.monsters.length; j++) {
+        const b = this.monsters[j];
+        if (b.dead) continue;
+        if (Math.abs(a.sprite.y - b.sprite.y) > 32) continue;
+
+        const minSep = (a.def.width + b.def.width) * 0.42;
+        const dx = b.sprite.x - a.sprite.x;
+        const absDx = Math.abs(dx);
+        if (absDx >= minSep) continue;
+
+        const pushDir = dx >= 0 ? 1 : -1;
+        const push = Math.min(4, (minSep - absDx) * 0.5);
+        const boundsA = boundsById.get(a.id);
+        const boundsB = boundsById.get(b.id);
+
+        if (a.ai.state !== 'telegraph' && boundsA) {
+          a.sprite.x = Phaser.Math.Clamp(a.sprite.x - pushDir * push, boundsA.minX, boundsA.maxX);
+        }
+        if (b.ai.state !== 'telegraph' && boundsB) {
+          b.sprite.x = Phaser.Math.Clamp(b.sprite.x + pushDir * push, boundsB.minX, boundsB.maxX);
+        }
+      }
+    }
+
+    // Sync HUD overlays after movement & separation
+    for (const m of this.monsters) {
+      if (m.dead) continue;
       const ratio = Math.max(0, m.hp / m.def.maxHp);
       m.hpBarBg.setPosition(m.sprite.x, m.sprite.y - m.def.height / 2 - 10);
       m.hpBarFill.setPosition(
