@@ -122,16 +122,6 @@ export class WorldScene extends Phaser.Scene {
       bg.fillTriangle(x, map.height, x + 140, map.height - 220, x + 300, map.height);
     }
 
-    this.add
-      .text(248, 12, map.name, {
-        fontSize: '13px',
-        color: '#e2e8f0',
-        backgroundColor: '#0f172a99',
-        padding: { x: 8, y: 4 },
-      })
-      .setScrollFactor(0)
-      .setDepth(20);
-
     // Platforms
     this.platforms = this.physics.add.staticGroup();
     for (const p of map.platforms) {
@@ -676,5 +666,9 @@ export class WorldScene extends Phaser.Scene {
 
   public getCombatState(): string {
     return this.combatFsm.state;
+  }
+
+  public getMapName(): string {
+    return this.currentMap?.name ?? '';
   }
 }

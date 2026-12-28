@@ -13,6 +13,7 @@ export interface VirtualTouchState {
 export class InputManager {
   private cursors: Phaser.Types.Input.Keyboard.CursorKeys | null = null;
   private keys: Record<string, Phaser.Input.Keyboard.Key> = {};
+  private inputLocked = false;
 
   private touch: VirtualTouchState = {
     left: false,
@@ -41,23 +42,45 @@ export class InputManager {
     };
   }
 
+  setInputLocked(locked: boolean): void {
+    this.inputLocked = locked;
+    if (locked) {
+      this.touch.left = false;
+      this.touch.right = false;
+      this.touch.up = false;
+      this.touch.down = false;
+      this.touch.jumpPressed = false;
+      this.touch.interactPressed = false;
+      this.touch.skillPressed = [false, false, false, false];
+    }
+  }
+
+  isInputLocked(): boolean {
+    return this.inputLocked;
+  }
+
   setTouchDirection(dir: 'left' | 'right' | 'up' | 'down', active: boolean): void {
+    if (this.inputLocked) return;
     this.touch[dir] = active;
   }
 
   triggerTouchJump(): void {
+    if (this.inputLocked) return;
     this.touch.jumpPressed = true;
   }
 
   triggerTouchInteract(): void {
+    if (this.inputLocked) return;
     this.touch.interactPressed = true;
   }
 
   triggerTouchSkill(slot: 0 | 1 | 2 | 3): void {
+    if (this.inputLocked) return;
     this.touch.skillPressed[slot] = true;
   }
 
   getMoveX(): number {
+    if (this.inputLocked) return 0;
     const left =
       this.touch.left ||
       Boolean(this.cursors?.left.isDown) ||
@@ -72,6 +95,7 @@ export class InputManager {
   }
 
   isUpHeld(): boolean {
+    if (this.inputLocked) return false;
     return (
       this.touch.up ||
       Boolean(this.cursors?.up.isDown) ||
@@ -80,6 +104,7 @@ export class InputManager {
   }
 
   isDownHeld(): boolean {
+    if (this.inputLocked) return false;
     return (
       this.touch.down ||
       Boolean(this.cursors?.down.isDown) ||
@@ -88,6 +113,7 @@ export class InputManager {
   }
 
   consumeJumpPressed(): boolean {
+    if (this.inputLocked) return false;
     const kb =
       Phaser.Input.Keyboard.JustDown(this.keys.space) ||
       (this.cursors ? Phaser.Input.Keyboard.JustDown(this.cursors.up) : false);
@@ -97,6 +123,7 @@ export class InputManager {
   }
 
   consumeInteractPressed(): boolean {
+    if (this.inputLocked) return false;
     const kb = this.keys.e ? Phaser.Input.Keyboard.JustDown(this.keys.e) : false;
     const touch = this.touch.interactPressed;
     this.touch.interactPressed = false;
@@ -104,6 +131,7 @@ export class InputManager {
   }
 
   consumeSkillPressed(slot: 0 | 1 | 2 | 3): boolean {
+    if (this.inputLocked) return false;
     const keyMap = [this.keys.one, this.keys.two, this.keys.three, this.keys.shift];
     const key = keyMap[slot];
     const kb = key ? Phaser.Input.Keyboard.JustDown(key) : false;

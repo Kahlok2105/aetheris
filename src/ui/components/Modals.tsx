@@ -1,26 +1,25 @@
-import { CLASS_CONFIGS, JOB_DEFINITIONS } from '../../core/data/classes';
+import { useEffect, useState } from 'preact/hooks';
 import { ITEM_DEFINITIONS } from '../../core/data/items';
 import {
   ALL_EQUIP_SLOTS,
   M1_ACTIVE_EQUIP_SLOTS,
+  type ActionResult,
   type AttributeStats,
   type EquipSlot,
+  type ItemDefinition,
 } from '../../core/models/types';
-import type { GameStore } from '../../core/store/gameStore';
-import {
-  equipItemFromBag,
-  sellBagItem,
-  unequipSlotToBag,
-} from '../../core/systems/inventory';
-import { allocateAttribute } from '../../core/systems/progression';
-import { computeCharacterStats } from '../../core/systems/stats';
+import type { UiBridge, UiSnapshot } from '../bridge/gameBridge';
+import { GameButton } from './GameButton';
+import { Modal } from './Modal';
 
 export type ModalTab = 'none' | 'character' | 'inventory';
 
 interface ModalProps {
   tab: ModalTab;
-  store: GameStore;
+  bridge: UiBridge;
+  snapshot: UiSnapshot;
   onClose: () => void;
+  onFeedback: (result: ActionResult, successMessage?: string) => void;
 }
 
 const SLOT_LABELS: Record<EquipSlot, string> = {
@@ -37,208 +36,247 @@ const SLOT_LABELS: Record<EquipSlot, string> = {
   ring2: 'Ring 2',
 };
 
-const ATTR_LIST: Array<{ key: keyof AttributeStats; label: string }> = [
-  { key: 'strength', label: 'Strength' },
-  { key: 'agility', label: 'Agility' },
-  { key: 'luck', label: 'Luck' },
-  { key: 'vitality', label: 'Vitality' },
-  { key: 'wisdom', label: 'Wisdom' },
+const ATTR_LIST: Array<{ key: keyof AttributeStats; label: string; effect: string }> = [
+  { key: 'strength', label: 'Strength', effect: '+Attack' },
+  { key: 'agility', label: 'Agility', effect: '+Speed & Evasion' },
+  { key: 'luck', label: 'Luck', effect: '+Crit' },
+  { key: 'vitality', label: 'Vitality', effect: '+HP & Defense' },
+  { key: 'wisdom', label: 'Wisdom', effect: '+MP & CDR' },
 ];
 
-export function GameModals({ tab, store, onClose }: ModalProps) {
-  if (tab === 'none') return null;
+function formatItemBonuses(def: ItemDefinition | null | undefined): string {
+  if (!def) return '';
+  const parts: string[] = [];
+  if (def.statBonuses?.attack) parts.push(`+${def.statBonuses.attack} Atk`);
+  if (def.statBonuses?.defense) parts.push(`+${def.statBonuses.defense} Def`);
+  if (def.statBonuses?.maxHp) parts.push(`+${def.statBonuses.maxHp} HP`);
+  if (def.statBonuses?.maxMp) parts.push(`+${def.statBonuses.maxMp} MP`);
+  if (def.statBonuses?.moveSpeed) parts.push(`+${Math.round(def.statBonuses.moveSpeed)} Spd`);
+  return parts.join(', ');
+}
 
-  const account = store.getState();
-  const char = store.getActiveCharacter();
-  const stats = computeCharacterStats(char);
-  const job = JOB_DEFINITIONS[char.jobId];
+export function GameModals({
+  tab,
+  bridge,
+  snapshot,
+  onClose,
+  onFeedback,
+}: ModalProps) {
+  const [pendingSellUid, setPendingSellUid] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPendingSellUid(null);
+  }, [tab]);
+
+  const { character: char, stats, className, jobName } = snapshot;
+
+  const title =
+    tab === 'character'
+      ? `Character & Attributes — ${char.name} (${className})`
+      : `Equipment (${M1_ACTIVE_EQUIP_SLOTS.length} of ${ALL_EQUIP_SLOTS.length} Slots Active)`;
+
+  const pendingSellItem = pendingSellUid
+    ? char.bag.find((i) => i.uid === pendingSellUid)
+    : undefined;
+  const pendingSellDef = pendingSellItem
+    ? ITEM_DEFINITIONS[pendingSellItem.defId]
+    : undefined;
 
   return (
-    <div class="modal-backdrop" onClick={onClose}>
-      <div class="modal-panel" onClick={(e) => e.stopPropagation()}>
-        <div class="modal-header">
-          <h2>
-            {tab === 'character' &&
-              `Character & 5 Attributes — ${char.name} (${CLASS_CONFIGS[char.classId].name})`}
-            {tab === 'inventory' &&
-              `Equipment (${M1_ACTIVE_EQUIP_SLOTS.length} of ${ALL_EQUIP_SLOTS.length} Slots Active in M1)`}
-          </h2>
-          <button class="btn" onClick={onClose}>
-            Close
-          </button>
-        </div>
-
-        <div class="modal-body">
-          {tab === 'character' && (
-            <div class="grid-2">
-              <div class="card">
-                <div class="row-between">
-                  <strong>Attributes</strong>
-                  <span style={{ fontSize: '12px', color: '#fde047' }}>
-                    Unspent: {char.unspentAttrPoints}
+    <Modal open={tab !== 'none'} title={title} onClose={onClose}>
+      {tab === 'character' && (
+        <div class="grid-2">
+          <div class="card">
+            <div class="row-between">
+              <strong>Attributes</strong>
+              <span class="text-accent text-small tabular-nums">
+                Unspent: {char.unspentAttrPoints}
+              </span>
+            </div>
+            <div class="stat-list">
+              {ATTR_LIST.map(({ key, label, effect }) => (
+                <div class="row-between" key={key}>
+                  <span>
+                    {label}: <strong class="tabular-nums">{char.attributes[key]}</strong>{' '}
+                    <span class="text-muted text-small">({effect})</span>
                   </span>
+                  <GameButton
+                    variant="primary"
+                    size="sm"
+                    disabled={char.unspentAttrPoints < 1}
+                    disabledReason="No unspent attribute points"
+                    aria-label={`Increase ${label} by 1`}
+                    onClick={() => {
+                      const res = bridge.allocateAttribute(key, 1);
+                      onFeedback(res);
+                    }}
+                  >
+                    +1
+                  </GameButton>
                 </div>
-                <div
-                  style={{
-                    marginTop: '8px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '6px',
+              ))}
+            </div>
+          </div>
+
+          <div class="card">
+            <strong>{jobName}</strong>
+            <div class="stat-list tabular-nums">
+              <div>
+                Max HP: {stats.maxHp} | Max MP: {stats.maxMp}
+              </div>
+              <div>
+                Attack: {stats.attack} | Defense: {stats.defense}
+              </div>
+              <div>Attack Speed: {stats.attackSpeed.toFixed(2)}/s</div>
+              <div>
+                Crit: {(stats.critChance * 100).toFixed(1)}% (
+                {stats.critMultiplier.toFixed(2)}x)
+              </div>
+              <div>
+                Move Speed: {Math.round(stats.moveSpeed)} | Evasion:{' '}
+                {(stats.evasion * 100).toFixed(1)}%
+              </div>
+              <div>
+                Cooldown Reduction: {(stats.cooldownReduction * 100).toFixed(1)}%
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'inventory' && (
+        <>
+          {pendingSellItem && (
+            <div class="confirm-bar" role="alert">
+              <span>
+                Sell <strong>{pendingSellDef?.name ?? pendingSellItem.defId}</strong> for{' '}
+                <strong class="text-accent tabular-nums">
+                  {pendingSellDef?.sellValue ?? 0}g
+                </strong>
+                ?
+              </span>
+              <div class="row-actions">
+                <GameButton
+                  variant="danger"
+                  size="sm"
+                  onClick={() => {
+                    const res = bridge.sellItem(pendingSellItem.uid);
+                    setPendingSellUid(null);
+                    onFeedback(
+                      res,
+                      `Sold ${pendingSellDef?.name ?? 'item'} for ${pendingSellDef?.sellValue ?? 0}g.`
+                    );
                   }}
                 >
-                  {ATTR_LIST.map(({ key, label }) => (
-                    <div class="row-between" key={key}>
-                      <span style={{ fontSize: '13px' }}>
-                        {label}: <strong>{char.attributes[key]}</strong>
-                      </span>
-                      <button
-                        class="btn btn-primary"
-                        disabled={char.unspentAttrPoints < 1}
-                        onClick={() => {
-                          allocateAttribute(char, key, 1);
-                          store.notify();
-                        }}
-                      >
-                        +1
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div class="card" style={{ fontSize: '12px', lineHeight: '1.65' }}>
-                <strong>{job?.name}</strong> (Provisional Melee)
-                <div>
-                  Max HP: {stats.maxHp} | Max MP: {stats.maxMp}
-                </div>
-                <div>
-                  Attack: {stats.attack} | Defense: {stats.defense}
-                </div>
-                <div>Attack Speed: {stats.attackSpeed.toFixed(2)}/s</div>
-                <div>
-                  Crit: {(stats.critChance * 100).toFixed(1)}% (
-                  {stats.critMultiplier.toFixed(2)}x)
-                </div>
-                <div>
-                  Move Speed: {Math.round(stats.moveSpeed)} | Evasion:{' '}
-                  {(stats.evasion * 100).toFixed(1)}%
-                </div>
-                <div>
-                  Cooldown Reduction: {(stats.cooldownReduction * 100).toFixed(1)}%
-                </div>
+                  Confirm Sell
+                </GameButton>
+                <GameButton size="sm" onClick={() => setPendingSellUid(null)}>
+                  Cancel
+                </GameButton>
               </div>
             </div>
           )}
 
-          {tab === 'inventory' && (
-            <div class="grid-2">
-              <div class="card">
-                <strong>Active M1 Slots (4 / 11 Extensible)</strong>
-                <div
-                  style={{
-                    marginTop: '8px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '6px',
-                  }}
-                >
-                  {M1_ACTIVE_EQUIP_SLOTS.map((slot) => {
-                    const eq = char.equipment[slot];
-                    const def = eq ? ITEM_DEFINITIONS[eq.defId] : null;
-                    return (
-                      <div class="row-between" key={slot} style={{ fontSize: '12px' }}>
-                        <span>
-                          <span style={{ color: '#94a3b8' }}>{SLOT_LABELS[slot]}:</span>{' '}
-                          {def ? (
+          <div class="grid-2">
+            <div class="card">
+              <strong>Active Slots (4 / 11 Extensible)</strong>
+              <div class="stat-list">
+                {M1_ACTIVE_EQUIP_SLOTS.map((slot) => {
+                  const eq = char.equipment[slot];
+                  const def = eq ? ITEM_DEFINITIONS[eq.defId] : null;
+                  const bonusText = formatItemBonuses(def);
+                  return (
+                    <div class="row-between" key={slot}>
+                      <div>
+                        <span class="text-muted">{SLOT_LABELS[slot]}:</span>{' '}
+                        {def ? (
+                          <>
                             <strong>{def.name}</strong>
-                          ) : (
-                            <em style={{ color: '#64748b' }}>Empty</em>
-                          )}
-                        </span>
-                        {eq && (
-                          <button
-                            class="btn"
-                            style={{ padding: '2px 7px', fontSize: '11px' }}
-                            onClick={() => {
-                              unequipSlotToBag(char, slot);
-                              store.notify();
-                            }}
-                          >
-                            Unequip
-                          </button>
+                            {bonusText && (
+                              <div class="text-muted text-small">{bonusText}</div>
+                            )}
+                          </>
+                        ) : (
+                          <em class="text-muted">Empty</em>
                         )}
                       </div>
-                    );
-                  })}
-                </div>
-                <div style={{ fontSize: '11px', color: '#64748b', marginTop: '10px' }}>
-                  Remaining 7 slots (Bottoms, Gloves, Cape, Earrings, Necklace, Ring 1, Ring 2) unlock in M2+.
-                </div>
+                      {eq && (
+                        <GameButton
+                          size="sm"
+                          onClick={() => {
+                            const res = bridge.unequipSlot(slot);
+                            onFeedback(res, `Unequipped ${def?.name ?? SLOT_LABELS[slot]}.`);
+                          }}
+                        >
+                          Unequip
+                        </GameButton>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
+              <div class="text-muted text-small">
+                Remaining 7 slots (Bottoms, Gloves, Cape, Earrings, Necklace, Ring 1, Ring 2) unlock in M2+.
+              </div>
+            </div>
 
-              <div class="card">
-                <strong>Character Bag ({char.bag.length}/40)</strong>
-                <div
-                  style={{
-                    marginTop: '8px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '6px',
-                  }}
-                >
-                  {char.bag.length === 0 && (
-                    <span style={{ fontSize: '12px', color: '#64748b' }}>
-                      Bag is empty
-                    </span>
-                  )}
-                  {char.bag.map((item) => {
-                    const def = ITEM_DEFINITIONS[item.defId];
-                    return (
-                      <div class="row-between" key={item.uid} style={{ fontSize: '12px' }}>
+            <div class="card">
+              <strong>Character Bag ({char.bag.length}/40)</strong>
+              <div class="stat-list">
+                {char.bag.length === 0 && (
+                  <span class="text-muted">Bag is empty</span>
+                )}
+                {char.bag.map((item) => {
+                  const def = ITEM_DEFINITIONS[item.defId];
+                  const bonusText = formatItemBonuses(def);
+                  return (
+                    <div class="row-between" key={item.uid}>
+                      <div>
                         <div>
                           <strong>{def?.name ?? item.defId}</strong>{' '}
+                          {def?.rarity && (
+                            <span class="text-muted text-small">({def.rarity})</span>
+                          )}{' '}
                           <span class={`tag ${item.tradable ? 'tag-tradable' : 'tag-bound'}`}>
                             {item.tradable ? 'Tradable' : 'Untradable'}
                           </span>
                         </div>
-                        <div style={{ display: 'flex', gap: '4px' }}>
-                          {def?.category === 'equipment' && (
-                            <button
-                              class="btn btn-primary"
-                              style={{ padding: '3px 7px', fontSize: '11px' }}
-                              onClick={() => {
-                                equipItemFromBag(
-                                  char,
-                                  item.uid,
-                                  undefined,
-                                  M1_ACTIVE_EQUIP_SLOTS
-                                );
-                                store.notify();
-                              }}
-                            >
-                              Equip
-                            </button>
-                          )}
-                          <button
-                            class="btn"
-                            style={{ padding: '3px 7px', fontSize: '11px' }}
+                        {(bonusText || def?.sellValue !== undefined) && (
+                          <div class="text-muted text-small tabular-nums">
+                            {bonusText ? `${bonusText} · ` : ''}
+                            Sell: {def?.sellValue ?? 0}g
+                          </div>
+                        )}
+                      </div>
+                      <div class="row-actions">
+                        {def?.category === 'equipment' && (
+                          <GameButton
+                            variant="primary"
+                            size="sm"
                             onClick={() => {
-                              sellBagItem(account, char, item.uid);
-                              store.notify();
+                              const res = bridge.equipItem(item.uid);
+                              onFeedback(res, `Equipped ${def.name}.`);
                             }}
                           >
-                            Sell
-                          </button>
-                        </div>
+                            Equip
+                          </GameButton>
+                        )}
+                        <GameButton
+                          variant="danger"
+                          size="sm"
+                          onClick={() => setPendingSellUid(item.uid)}
+                        >
+                          Sell
+                        </GameButton>
                       </div>
-                    );
-                  })}
-                </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-          )}
-        </div>
-      </div>
-    </div>
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }
