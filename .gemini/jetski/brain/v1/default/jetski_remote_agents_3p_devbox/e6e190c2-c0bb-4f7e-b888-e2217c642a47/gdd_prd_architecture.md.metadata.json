@@ -1,0 +1,6 @@
+{
+  "summary":  "Revised GDD, PRD, and Technical Architecture Proposal incorporating reduced M1 scope, provisional class placeholders, multi-build attribute/skill redesign, separated gathering vs. combat idle efficiency, expanded combat state/timing specification, cloud-ready save/time/inventory interfaces, measurable milestone acceptance criteria, and clear triage of confirmed/recommended/provisional/unresolved items.",
+  "updatedAt":  "2026-12-28T02:55:38.223639520Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}

@@ -1,0 +1,262 @@
+export type ClassId = 'vanguard' | 'marksman' | 'arcanist';
+
+export type JobTier = 0 | 1 | 2;
+
+/**
+ * Extensible 11-slot equipment architecture:
+ * Weapon + 10 armor/accessory slots (Head, Top, Bottoms, Gloves, Shoes, Cape, Earrings, Necklace, Ring 1, Ring 2).
+ */
+export type EquipSlot =
+  | 'weapon'
+  | 'head'
+  | 'top'
+  | 'bottoms'
+  | 'gloves'
+  | 'shoes'
+  | 'cape'
+  | 'earrings'
+  | 'necklace'
+  | 'ring1'
+  | 'ring2';
+
+export const ARMOR_ACCESSORY_SLOTS: readonly EquipSlot[] = [
+  'head',
+  'top',
+  'bottoms',
+  'gloves',
+  'shoes',
+  'cape',
+  'earrings',
+  'necklace',
+  'ring1',
+  'ring2',
+] as const;
+
+export const ALL_EQUIP_SLOTS: readonly EquipSlot[] = [
+  'weapon',
+  ...ARMOR_ACCESSORY_SLOTS,
+] as const;
+
+/**
+ * M1 active subset (4 of 11 slots): Weapon, Head, Top, Shoes.
+ */
+export const M1_ACTIVE_EQUIP_SLOTS: readonly EquipSlot[] = [
+  'weapon',
+  'head',
+  'top',
+  'shoes',
+] as const;
+
+export type ItemCategory = 'equipment' | 'material' | 'consumable';
+
+export type ItemRarity = 'common' | 'uncommon' | 'rare' | 'epic';
+
+/**
+ * Universal 5-Attribute System:
+ * Strength, Agility, Luck, Vitality, Wisdom.
+ */
+export interface AttributeStats {
+  strength: number;
+  agility: number;
+  luck: number;
+  vitality: number;
+  wisdom: number;
+}
+
+export interface CombatStats {
+  maxHp: number;
+  maxMp: number;
+  attack: number;
+  defense: number;
+  attackSpeed: number; // attacks per second
+  moveSpeed: number; // pixels per second
+  jumpForce: number; // vertical impulse
+  critChance: number; // 0..0.65
+  critMultiplier: number;
+  evasion: number; // 0..0.45
+  cooldownReduction: number; // 0..0.40
+  attackRange: number; // pixels
+}
+
+export interface ItemDefinition {
+  id: string;
+  name: string;
+  category: ItemCategory;
+  rarity: ItemRarity;
+  slot?: EquipSlot;
+  requiredClass?: ClassId[];
+  requiredLevel?: number;
+  tradable: boolean;
+  description: string;
+  statBonuses?: Partial<CombatStats>;
+  attrBonuses?: Partial<AttributeStats>;
+  sellValue: number;
+}
+
+export interface ItemInstance {
+  uid: string;
+  defId: string;
+  tradable: boolean;
+  updatedAtMs: number;
+  bonusStats?: Partial<CombatStats>;
+}
+
+export type SkillType = 'active' | 'mobility' | 'passive';
+
+export interface SkillDefinition {
+  id: string;
+  name: string;
+  classId: ClassId;
+  requiredJobTier: JobTier;
+  type: SkillType;
+  maxRank: number;
+  prerequisiteSkillId?: string;
+  mutuallyExclusiveWith?: string;
+  mpCost: number;
+  cooldownSec: number;
+  damageMultiplier: number;
+  rangePx: number;
+  knockbackPx: number;
+  description: string;
+  passiveEffect?: {
+    statKey: keyof CombatStats;
+    perRank: number;
+  };
+}
+
+export interface JobDefinition {
+  id: string;
+  name: string;
+  classId: ClassId;
+  tier: JobTier;
+  requiredLevel: number;
+  parentJobId?: string;
+  description: string;
+  bonuses: Partial<CombatStats>;
+}
+
+export type IdleActivityType =
+  | 'mining'
+  | 'herbalism'
+  | 'currency'
+  | 'monster_drops';
+
+export interface IdleAssignment {
+  activity: IdleActivityType;
+  zoneId: string;
+  startedAt: number;
+}
+
+export interface CharacterState {
+  id: string;
+  name: string;
+  classId: ClassId;
+  jobId: string;
+  jobTier: JobTier;
+  level: number;
+  xp: number;
+  hp: number;
+  mp: number;
+  unspentAttrPoints: number;
+  unspentSkillPoints: number;
+  attributes: AttributeStats;
+  skillRanks: Record<string, number>;
+  equipment: Partial<Record<EquipSlot, ItemInstance>>;
+  bag: ItemInstance[];
+  currentMapId: string;
+  idleAssignment: IdleAssignment | null;
+}
+
+export interface AccountState {
+  version: number;
+  accountId: string;
+  revision: number;
+  gold: number;
+  bankMaterials: Record<string, number>;
+  bankItems: ItemInstance[]; // Only items with tradable === true
+  maxRosterSlots: number;
+  activeCharacterId: string;
+  characters: CharacterState[];
+  offlineCapSeconds: number;
+  lastSavedAt: number;
+}
+
+export interface OfflineReport {
+  elapsedSeconds: number;
+  cappedSeconds: number;
+  wasCapped: boolean;
+  results: Array<{
+    characterId: string;
+    characterName: string;
+    activity: IdleActivityType;
+    zoneId: string;
+    efficiency: number;
+    xpGained: number;
+    goldGained: number;
+    materialsGained: Record<string, number>;
+    itemsGained: ItemInstance[];
+    leveledUpTo?: number;
+  }>;
+}
+
+// === Lightweight Cloud-Ready Interfaces ===
+
+export interface ActionResult {
+  ok: boolean;
+  reason?: string;
+}
+
+export interface SaveEnvelope {
+  schemaVersion: number;
+  accountId: string;
+  revision: number;
+  updatedAtUtcMs: number;
+  payload: AccountState;
+}
+
+export interface ISaveRepository {
+  load(): SaveEnvelope | null;
+  save(envelope: SaveEnvelope): ActionResult;
+  exportJson(): string;
+  importJson(raw: string): SaveEnvelope | null;
+}
+
+export interface ITimeProvider {
+  nowMs(): number;
+  isTrustedServerTime(): boolean;
+  getElapsedSince(
+    lastTimestampMs: number,
+    maxCapSeconds: number
+  ): {
+    rawSeconds: number;
+    cappedSeconds: number;
+    wasCapped: boolean;
+  };
+}
+
+export interface InventoryTransaction {
+  transactionId: string;
+  timestampMs: number;
+  characterId: string;
+  action: 'equip' | 'unequip' | 'deposit_bank' | 'withdraw_bank' | 'sell';
+  itemUid: string;
+}
+
+export interface IInventoryService {
+  equip(
+    char: CharacterState,
+    itemUid: string,
+    allowedSlots?: readonly EquipSlot[]
+  ): ActionResult;
+  unequip(char: CharacterState, slot: EquipSlot): ActionResult;
+  depositToBank(
+    account: AccountState,
+    char: CharacterState,
+    itemUid: string
+  ): ActionResult;
+  withdrawFromBank(
+    account: AccountState,
+    char: CharacterState,
+    itemUid: string
+  ): ActionResult;
+}

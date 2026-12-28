@@ -1,0 +1,397 @@
+import type { IdleActivityType } from '../models/types';
+
+export interface PlatformDef {
+  x: number;
+  y: number;
+  width: number;
+  oneWay: boolean;
+}
+
+export interface LadderDef {
+  x: number;
+  topY: number;
+  bottomY: number;
+}
+
+export interface PortalDef {
+  x: number;
+  y: number;
+  targetMapId: string;
+  targetX: number;
+  targetY: number;
+  label: string;
+}
+
+export interface MonsterDef {
+  id: string;
+  name: string;
+  level: number;
+  maxHp: number;
+  attack: number;
+  defense: number;
+  moveSpeed: number;
+  xpReward: number;
+  goldReward: number;
+  isBoss?: boolean;
+  colorHex: string;
+  width: number;
+  height: number;
+  dropTable: Array<{ itemId: string; chance: number }>;
+}
+
+export interface MapSpawnDef {
+  monsterId: string;
+  x: number;
+  y: number;
+  patrolRadius: number;
+}
+
+export interface ResourceNodeDef {
+  id: string;
+  type: 'mining' | 'herbalism';
+  label: string;
+  x: number;
+  y: number;
+  materialId: string;
+}
+
+export interface MapDefinition {
+  id: string;
+  name: string;
+  isSafeZone: boolean;
+  recommendedLevel: number;
+  width: number;
+  height: number;
+  skyTopHex: string;
+  skyBottomHex: string;
+  defaultSpawn: { x: number; y: number };
+  platforms: PlatformDef[];
+  ladders: LadderDef[];
+  portals: PortalDef[];
+  spawns: MapSpawnDef[];
+  resourceNodes: ResourceNodeDef[];
+}
+
+export interface IdleZoneConfig {
+  id: string;
+  name: string;
+  activity: IdleActivityType;
+  recommendedLevel: number;
+  targetDefense: number;
+  targetDps: number;
+  xpPerMinute: number;
+  goldPerMinute: number;
+  materialRewards: Array<{ itemId: string; perMinute: number }>;
+  itemDropTable: Array<{ itemId: string; chancePerMinute: number }>;
+}
+
+export const MONSTER_DEFINITIONS: Record<string, MonsterDef> = {
+  meadow_slime: {
+    id: 'meadow_slime',
+    name: 'Meadow Slime',
+    level: 1,
+    maxHp: 38,
+    attack: 6,
+    defense: 2,
+    moveSpeed: 55,
+    xpReward: 14,
+    goldReward: 5,
+    colorHex: '#63c74d',
+    width: 34,
+    height: 28,
+    dropTable: [
+      { itemId: 'mat_slime_gel', chance: 0.45 },
+      { itemId: 'eq_leather_cap', chance: 0.06 },
+      { itemId: 'eq_copper_ring', chance: 0.04 },
+    ],
+  },
+  stump_sprite: {
+    id: 'stump_sprite',
+    name: 'Bark Stump',
+    level: 4,
+    maxHp: 75,
+    attack: 10,
+    defense: 5,
+    moveSpeed: 48,
+    xpReward: 26,
+    goldReward: 9,
+    colorHex: '#8b5e3c',
+    width: 38,
+    height: 42,
+    dropTable: [
+      { itemId: 'eq_linen_tunic', chance: 0.06 },
+      { itemId: 'eq_work_gloves', chance: 0.05 },
+      { itemId: 'eq_swift_boots', chance: 0.04 },
+    ],
+  },
+  stone_boar: {
+    id: 'stone_boar',
+    name: 'Crag Boar',
+    level: 7,
+    maxHp: 125,
+    attack: 15,
+    defense: 8,
+    moveSpeed: 85,
+    xpReward: 42,
+    goldReward: 14,
+    colorHex: '#7d8597',
+    width: 46,
+    height: 36,
+    dropTable: [
+      { itemId: 'mat_iron_ore', chance: 0.35 },
+      { itemId: 'eq_maple_cape', chance: 0.05 },
+      { itemId: 'wpn_gale_recurve', chance: 0.03 },
+    ],
+  },
+  moss_golem: {
+    id: 'moss_golem',
+    name: 'Ancient Moss Golem',
+    level: 10,
+    maxHp: 460,
+    attack: 24,
+    defense: 14,
+    moveSpeed: 52,
+    xpReward: 180,
+    goldReward: 65,
+    isBoss: true,
+    colorHex: '#386641',
+    width: 68,
+    height: 76,
+    dropTable: [
+      { itemId: 'mat_golem_core', chance: 0.8 },
+      { itemId: 'wpn_moss_greatsword', chance: 0.25 },
+      { itemId: 'eq_stone_necklace', chance: 0.25 },
+    ],
+  },
+};
+
+export const MAP_DEFINITIONS: Record<string, MapDefinition> = {
+  m1_training_meadow: {
+    id: 'm1_training_meadow',
+    name: 'M1: Verdant Training Grounds',
+    isSafeZone: false,
+    recommendedLevel: 1,
+    width: 1400,
+    height: 720,
+    skyTopHex: '#1b2845',
+    skyBottomHex: '#3a6073',
+    defaultSpawn: { x: 180, y: 580 },
+    platforms: [
+      { x: 0, y: 640, width: 1400, oneWay: false },
+      { x: 220, y: 510, width: 320, oneWay: true },
+      { x: 640, y: 450, width: 360, oneWay: true },
+      { x: 960, y: 540, width: 300, oneWay: true },
+    ],
+    ladders: [{ x: 380, topY: 510, bottomY: 640 }],
+    portals: [],
+    spawns: [
+      { monsterId: 'meadow_slime', x: 520, y: 600, patrolRadius: 150 },
+      { monsterId: 'meadow_slime', x: 360, y: 470, patrolRadius: 110 },
+      { monsterId: 'meadow_slime', x: 820, y: 410, patrolRadius: 130 },
+      { monsterId: 'stone_boar', x: 920, y: 600, patrolRadius: 180 },
+      { monsterId: 'stone_boar', x: 1120, y: 500, patrolRadius: 110 },
+    ],
+    resourceNodes: [],
+  },
+  town_maple_grove: {
+    id: 'town_maple_grove',
+    name: 'Maple Grove Town',
+    isSafeZone: true,
+    recommendedLevel: 1,
+    width: 1280,
+    height: 720,
+    skyTopHex: '#1b2845',
+    skyBottomHex: '#3a6073',
+    defaultSpawn: { x: 240, y: 580 },
+    platforms: [
+      { x: 0, y: 640, width: 1280, oneWay: false },
+      { x: 180, y: 500, width: 280, oneWay: true },
+      { x: 560, y: 430, width: 300, oneWay: true },
+      { x: 860, y: 520, width: 260, oneWay: true },
+    ],
+    ladders: [{ x: 420, topY: 500, bottomY: 640 }],
+    portals: [
+      {
+        x: 1180,
+        y: 600,
+        targetMapId: 'field_green_meadow',
+        targetX: 120,
+        targetY: 580,
+        label: 'To Green Meadow',
+      },
+    ],
+    spawns: [],
+    resourceNodes: [
+      {
+        id: 'town_herb_1',
+        type: 'herbalism',
+        label: 'Sunleaf Patch',
+        x: 680,
+        y: 410,
+        materialId: 'mat_sunleaf_herb',
+      },
+    ],
+  },
+  field_green_meadow: {
+    id: 'field_green_meadow',
+    name: 'Green Meadow (Lv 1–6)',
+    isSafeZone: false,
+    recommendedLevel: 1,
+    width: 1600,
+    height: 760,
+    skyTopHex: '#1d3557',
+    skyBottomHex: '#457b9d',
+    defaultSpawn: { x: 120, y: 580 },
+    platforms: [
+      { x: 0, y: 680, width: 1600, oneWay: false },
+      { x: 220, y: 550, width: 320, oneWay: true },
+      { x: 640, y: 480, width: 360, oneWay: true },
+      { x: 1080, y: 540, width: 340, oneWay: true },
+      { x: 420, y: 360, width: 300, oneWay: true },
+    ],
+    ladders: [
+      { x: 350, topY: 550, bottomY: 680 },
+      { x: 680, topY: 360, bottomY: 480 },
+    ],
+    portals: [
+      {
+        x: 70,
+        y: 640,
+        targetMapId: 'town_maple_grove',
+        targetX: 1120,
+        targetY: 580,
+        label: 'To Maple Grove',
+      },
+      {
+        x: 1520,
+        y: 640,
+        targetMapId: 'field_mossy_cliff',
+        targetX: 110,
+        targetY: 620,
+        label: 'To Mossy Cliff',
+      },
+    ],
+    spawns: [
+      { monsterId: 'meadow_slime', x: 420, y: 640, patrolRadius: 150 },
+      { monsterId: 'meadow_slime', x: 820, y: 640, patrolRadius: 180 },
+      { monsterId: 'meadow_slime', x: 380, y: 510, patrolRadius: 110 },
+      { monsterId: 'stump_sprite', x: 820, y: 440, patrolRadius: 130 },
+      { monsterId: 'stump_sprite', x: 1240, y: 500, patrolRadius: 120 },
+    ],
+    resourceNodes: [
+      {
+        id: 'meadow_ore_1',
+        type: 'mining',
+        label: 'Copper Vein',
+        x: 560,
+        y: 340,
+        materialId: 'mat_copper_ore',
+      },
+    ],
+  },
+  field_mossy_cliff: {
+    id: 'field_mossy_cliff',
+    name: 'Mossy Cliff & Golem Hollow (Lv 7–12)',
+    isSafeZone: false,
+    recommendedLevel: 7,
+    width: 1600,
+    height: 800,
+    skyTopHex: '#14213d',
+    skyBottomHex: '#2a4d69',
+    defaultSpawn: { x: 110, y: 640 },
+    platforms: [
+      { x: 0, y: 720, width: 1600, oneWay: false },
+      { x: 240, y: 580, width: 320, oneWay: true },
+      { x: 640, y: 520, width: 420, oneWay: true },
+      { x: 1120, y: 580, width: 340, oneWay: true },
+      { x: 740, y: 370, width: 300, oneWay: true },
+    ],
+    ladders: [
+      { x: 480, topY: 580, bottomY: 720 },
+      { x: 800, topY: 370, bottomY: 520 },
+    ],
+    portals: [
+      {
+        x: 70,
+        y: 680,
+        targetMapId: 'field_green_meadow',
+        targetX: 1450,
+        targetY: 620,
+        label: 'To Green Meadow',
+      },
+    ],
+    spawns: [
+      { monsterId: 'stone_boar', x: 460, y: 680, patrolRadius: 160 },
+      { monsterId: 'stone_boar', x: 840, y: 480, patrolRadius: 150 },
+      { monsterId: 'moss_golem', x: 1220, y: 660, patrolRadius: 190 },
+    ],
+    resourceNodes: [
+      {
+        id: 'cliff_ore_1',
+        type: 'mining',
+        label: 'Iron Vein',
+        x: 880,
+        y: 350,
+        materialId: 'mat_iron_ore',
+      },
+    ],
+  },
+};
+
+export const IDLE_ZONES: IdleZoneConfig[] = [
+  {
+    id: 'idle_copper_mine',
+    name: 'Copper Ridge Mine',
+    activity: 'mining',
+    recommendedLevel: 1,
+    targetDefense: 4,
+    targetDps: 12,
+    xpPerMinute: 18,
+    goldPerMinute: 6,
+    materialRewards: [{ itemId: 'mat_copper_ore', perMinute: 1.4 }],
+    itemDropTable: [],
+  },
+  {
+    id: 'idle_sunleaf_grove',
+    name: 'Sunleaf Herb Grove',
+    activity: 'herbalism',
+    recommendedLevel: 1,
+    targetDefense: 4,
+    targetDps: 12,
+    xpPerMinute: 18,
+    goldPerMinute: 6,
+    materialRewards: [
+      { itemId: 'mat_sunleaf_herb', perMinute: 1.4 },
+      { itemId: 'mat_moonpetal', perMinute: 0.35 },
+    ],
+    itemDropTable: [],
+  },
+  {
+    id: 'idle_merchant_road',
+    name: 'Caravan Patrol (Gold)',
+    activity: 'currency',
+    recommendedLevel: 3,
+    targetDefense: 8,
+    targetDps: 20,
+    xpPerMinute: 22,
+    goldPerMinute: 24,
+    materialRewards: [],
+    itemDropTable: [],
+  },
+  {
+    id: 'idle_meadow_hunt',
+    name: 'Green Meadow Hunt (Drops)',
+    activity: 'monster_drops',
+    recommendedLevel: 2,
+    targetDefense: 6,
+    targetDps: 16,
+    xpPerMinute: 28,
+    goldPerMinute: 10,
+    materialRewards: [{ itemId: 'mat_slime_gel', perMinute: 0.9 }],
+    itemDropTable: [
+      { itemId: 'eq_leather_cap', chancePerMinute: 0.04 },
+      { itemId: 'eq_work_gloves', chancePerMinute: 0.03 },
+      { itemId: 'eq_amber_ring', chancePerMinute: 0.02 },
+    ],
+  },
+];

@@ -1,0 +1,680 @@
+import Phaser from 'phaser';
+import { CLASS_CONFIGS, SKILL_DEFINITIONS } from '../../core/data/classes';
+import { ITEM_DEFINITIONS } from '../../core/data/items';
+import {
+  MAP_DEFINITIONS,
+  MONSTER_DEFINITIONS,
+  type MapDefinition,
+  type MonsterDef,
+} from '../../core/data/maps';
+import type { SkillDefinition } from '../../core/models/types';
+import type { GameStore } from '../../core/store/gameStore';
+import { CombatStateMachine } from '../../core/systems/combatLogic';
+import { addItemToBag, createItemInstance } from '../../core/systems/inventory';
+import { grantCharacterXp } from '../../core/systems/progression';
+import {
+  calculateDamage,
+  computeCharacterStats,
+} from '../../core/systems/stats';
+import { sharedInput } from '../input/InputManager';
+
+interface LiveMonster {
+  id: string;
+  def: MonsterDef;
+  sprite: Phaser.Physics.Arcade.Sprite;
+  hpBarBg: Phaser.GameObjects.Rectangle;
+  hpBarFill: Phaser.GameObjects.Rectangle;
+  label: Phaser.GameObjects.Text;
+  hp: number;
+  spawnX: number;
+  spawnY: number;
+  patrolRadius: number;
+  dir: number;
+  attackCooldown: number;
+  telegraphTimer: number;
+  telegraphCircle?: Phaser.GameObjects.Arc;
+  dead: boolean;
+  respawnTimer: number;
+}
+
+export class WorldScene extends Phaser.Scene {
+  private store!: GameStore;
+  private currentMap!: MapDefinition;
+  private player!: Phaser.Physics.Arcade.Sprite;
+  private platforms!: Phaser.Physics.Arcade.StaticGroup;
+  private monsters: LiveMonster[] = [];
+  private combatFsm = new CombatStateMachine();
+
+  private facing = 1;
+  private isClimbing = false;
+  private dropThroughTimer = 0;
+  private jumpBufferTimer = 0;
+  private coyoteTimer = 0;
+  private invulnTimer = 0;
+  private mpRegenTimer = 0;
+  private lastCharacterId = '';
+
+  constructor() {
+    super({ key: 'WorldScene' });
+  }
+
+  init(data: { store: GameStore }): void {
+    this.store = data.store;
+  }
+
+  create(): void {
+    sharedInput.attachScene(this);
+    this.generateTextures();
+
+    const active = this.store.getActiveCharacter();
+    this.lastCharacterId = active.id;
+    this.loadMap(active.currentMapId);
+
+    this.store.subscribe(() => {
+      const curr = this.store.getActiveCharacter();
+      if (curr.id !== this.lastCharacterId) {
+        this.lastCharacterId = curr.id;
+        this.combatFsm = new CombatStateMachine();
+        this.loadMap(curr.currentMapId);
+      } else if (this.player) {
+        const cls = CLASS_CONFIGS[curr.classId];
+        this.player.setTint(Phaser.Display.Color.HexStringToColor(cls.colorHex).color);
+      }
+    });
+  }
+
+  private generateTextures(): void {
+    if (this.textures.exists('player_box')) return;
+
+    const g = this.add.graphics();
+    g.fillStyle(0xffffff, 1);
+    g.fillRoundedRect(0, 0, 28, 42, 6);
+    g.fillStyle(0x1e293b, 1);
+    g.fillRect(16, 10, 8, 6);
+    g.generateTexture('player_box', 28, 42);
+    g.clear();
+    g.destroy();
+  }
+
+  public loadMap(mapId: string, spawnX?: number, spawnY?: number): void {
+    this.children.removeAll(true);
+    this.monsters = [];
+    this.isClimbing = false;
+
+    const map = MAP_DEFINITIONS[mapId] ?? MAP_DEFINITIONS.m1_training_meadow;
+    this.currentMap = map;
+
+    const active = this.store.getActiveCharacter();
+    active.currentMapId = map.id;
+
+    this.physics.world.setBounds(0, 0, map.width, map.height);
+    this.cameras.main.setBounds(0, 0, map.width, map.height);
+
+    // Sky background
+    const bg = this.add.graphics();
+    const topCol = Phaser.Display.Color.HexStringToColor(map.skyTopHex).color;
+    const botCol = Phaser.Display.Color.HexStringToColor(map.skyBottomHex).color;
+    bg.fillGradientStyle(topCol, topCol, botCol, botCol, 1);
+    bg.fillRect(0, 0, map.width, map.height);
+
+    bg.fillStyle(0x0f172a, 0.25);
+    for (let x = 0; x < map.width; x += 260) {
+      bg.fillTriangle(x, map.height, x + 140, map.height - 220, x + 300, map.height);
+    }
+
+    this.add
+      .text(248, 12, map.name, {
+        fontSize: '13px',
+        color: '#e2e8f0',
+        backgroundColor: '#0f172a99',
+        padding: { x: 8, y: 4 },
+      })
+      .setScrollFactor(0)
+      .setDepth(20);
+
+    // Platforms
+    this.platforms = this.physics.add.staticGroup();
+    for (const p of map.platforms) {
+      const platColor = p.oneWay ? 0x92400e : 0x334155;
+      const trimColor = p.oneWay ? 0xd97706 : 0x475569;
+      const rect = this.add.rectangle(p.x + p.width / 2, p.y + 10, p.width, 20, platColor);
+      this.add.rectangle(p.x + p.width / 2, p.y + 2, p.width, 4, trimColor);
+      this.physics.add.existing(rect, true);
+      const body = rect.body as Phaser.Physics.Arcade.StaticBody;
+      body.setSize(p.width, 20);
+      rect.setData('oneWay', p.oneWay);
+      this.platforms.add(rect);
+    }
+
+    // Ladders
+    for (const l of map.ladders) {
+      const height = l.bottomY - l.topY;
+      this.add.rectangle(l.x - 8, l.topY + height / 2, 4, height, 0xb45309);
+      this.add.rectangle(l.x + 8, l.topY + height / 2, 4, height, 0xb45309);
+      for (let ry = l.topY + 12; ry < l.bottomY; ry += 18) {
+        this.add.rectangle(l.x, ry, 18, 3, 0xf59e0b);
+      }
+    }
+
+    // Player
+    const startX = spawnX ?? map.defaultSpawn.x;
+    const startY = spawnY ?? map.defaultSpawn.y;
+    const cls = CLASS_CONFIGS[active.classId];
+    this.player = this.physics.add.sprite(startX, startY, 'player_box');
+    this.player.setCollideWorldBounds(true);
+    this.player.setTint(Phaser.Display.Color.HexStringToColor(cls.colorHex).color);
+    this.player.setDepth(10);
+
+    this.physics.add.collider(
+      this.player,
+      this.platforms,
+      undefined,
+      (_playerObj, platObj) => {
+        if (this.isClimbing) return false;
+        const oneWay = (platObj as Phaser.GameObjects.GameObject).getData('oneWay');
+        if (!oneWay) return true;
+        if (this.dropThroughTimer > 0) return false;
+        const pBody = this.player.body as Phaser.Physics.Arcade.Body;
+        const platBody = (platObj as Phaser.GameObjects.Rectangle)
+          .body as Phaser.Physics.Arcade.StaticBody;
+        return pBody.velocity.y >= 0 && pBody.bottom <= platBody.top + 10;
+      }
+    );
+
+    this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
+
+    // Monsters
+    map.spawns.forEach((sp, idx) => {
+      const def = MONSTER_DEFINITIONS[sp.monsterId];
+      if (!def) return;
+      this.spawnMonster(`mob_${idx}`, def, sp.x, sp.y, sp.patrolRadius);
+    });
+  }
+
+  private spawnMonster(
+    id: string,
+    def: MonsterDef,
+    x: number,
+    y: number,
+    patrolRadius: number
+  ): void {
+    const texKey = `mob_${def.id}`;
+    if (!this.textures.exists(texKey)) {
+      const g = this.add.graphics();
+      const col = Phaser.Display.Color.HexStringToColor(def.colorHex).color;
+      g.fillStyle(col, 1);
+      g.fillRoundedRect(0, 0, def.width, def.height, 8);
+      g.fillStyle(0xffffff, 1);
+      g.fillCircle(def.width * 0.3, def.height * 0.35, 3);
+      g.fillCircle(def.width * 0.7, def.height * 0.35, 3);
+      g.generateTexture(texKey, def.width, def.height);
+      g.destroy();
+    }
+
+    const sprite = this.physics.add.sprite(x, y, texKey);
+    sprite.setCollideWorldBounds(true);
+    this.physics.add.collider(sprite, this.platforms);
+
+    const hpBarBg = this.add.rectangle(x, y - def.height / 2 - 10, 40, 5, 0x0f172a);
+    const hpBarFill = this.add.rectangle(x, y - def.height / 2 - 10, 40, 5, 0xef4444);
+    const label = this.add
+      .text(x, y - def.height / 2 - 22, `Lv.${def.level} ${def.name}`, {
+        fontSize: '10px',
+        color: '#e2e8f0',
+      })
+      .setOrigin(0.5);
+
+    this.monsters.push({
+      id,
+      def,
+      sprite,
+      hpBarBg,
+      hpBarFill,
+      label,
+      hp: def.maxHp,
+      spawnX: x,
+      spawnY: y,
+      patrolRadius,
+      dir: 1,
+      attackCooldown: 0,
+      telegraphTimer: 0,
+      dead: false,
+      respawnTimer: 0,
+    });
+  }
+
+  update(_time: number, deltaMs: number): void {
+    const dt = Math.min(0.05, deltaMs / 1000);
+    const char = this.store.getActiveCharacter();
+    const stats = computeCharacterStats(char);
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+
+    if (this.dropThroughTimer > 0) this.dropThroughTimer -= dt;
+    if (this.invulnTimer > 0) this.invulnTimer -= dt;
+    if (this.jumpBufferTimer > 0) this.jumpBufferTimer -= dt;
+
+    if (body.blocked.down) {
+      this.coyoteTimer = 0.1;
+    } else if (this.coyoteTimer > 0) {
+      this.coyoteTimer -= dt;
+    }
+
+    // Passive MP regen
+    this.mpRegenTimer += dt;
+    if (this.mpRegenTimer >= 1.0) {
+      this.mpRegenTimer = 0;
+      char.mp = Math.min(stats.maxMp, char.mp + 3);
+      this.store.notify();
+    }
+
+    // Input & Ladders
+    const moveX = sharedInput.getMoveX();
+    const upHeld = sharedInput.isUpHeld();
+    const downHeld = sharedInput.isDownHeld();
+    if (sharedInput.consumeJumpPressed()) {
+      this.jumpBufferTimer = 0.12; // 120ms jump input buffer
+    }
+
+    // Queue manual skills (2 skills in M1: Slot 0 [1] + Mobility [2/Shift])
+    const hotbar = this.getHotbarSkills();
+    if (sharedInput.consumeSkillPressed(0) && hotbar[0]) {
+      this.combatFsm.queueSkill(hotbar[0]);
+    }
+    if (
+      (sharedInput.consumeSkillPressed(1) || sharedInput.consumeSkillPressed(3)) &&
+      hotbar[1]
+    ) {
+      this.combatFsm.queueSkill(hotbar[1]);
+    }
+
+    const overlappingLadder = this.currentMap.ladders.find(
+      (l) =>
+        Math.abs(this.player.x - l.x) < 20 &&
+        this.player.y >= l.topY - 12 &&
+        this.player.y <= l.bottomY + 10
+    );
+
+    if (overlappingLadder && (upHeld || downHeld)) {
+      this.isClimbing = true;
+      this.player.x = overlappingLadder.x;
+    } else if (!overlappingLadder) {
+      this.isClimbing = false;
+    }
+
+    // Update Combat State Machine
+    const targetables = this.monsters.map((m) => ({
+      id: m.id,
+      x: m.sprite.x,
+      y: m.sprite.y,
+      dead: m.dead,
+    }));
+
+    const events = this.combatFsm.update({
+      dt,
+      moveX,
+      onGround: body.blocked.down,
+      isClimbing: this.isClimbing,
+      attackRange: stats.attackRange,
+      attackSpeed: stats.attackSpeed,
+      cooldownReduction: stats.cooldownReduction,
+      currentMp: char.mp,
+      enemies: targetables,
+      facing: this.facing,
+    });
+
+    this.facing = events.newFacing;
+    this.player.setFlipX(this.facing < 0);
+
+    // Handle executed manual skill
+    if (events.skillExecuted) {
+      char.mp = Math.max(0, char.mp - events.mpSpent);
+      this.executeSkillEffect(events.skillExecuted);
+      this.store.notify();
+    }
+
+    // Handle basic attack active hit frame
+    if (events.basicAttackTriggered) {
+      const target = this.monsters.find((m) => m.id === events.basicAttackTriggered!.id);
+      if (target && !target.dead) {
+        this.performBasicAttackHit(target);
+      }
+    }
+
+    // Try starting automatic basic attack
+    if (!this.isClimbing && !this.currentMap.isSafeZone) {
+      const newDir = this.combatFsm.tryStartBasicAttack(
+        this.player.x,
+        this.player.y,
+        this.facing,
+        stats.attackRange,
+        stats.attackSpeed,
+        targetables
+      );
+      if (newDir !== null) {
+        this.facing = newDir;
+        this.player.setFlipX(this.facing < 0);
+      }
+    }
+
+    // Apply Movement & Jumping
+    if (this.isClimbing) {
+      body.setAllowGravity(false);
+      body.setVelocityX(0);
+      if (upHeld) body.setVelocityY(-140);
+      else if (downHeld) body.setVelocityY(140);
+      else body.setVelocityY(0);
+
+      if (this.jumpBufferTimer > 0) {
+        this.jumpBufferTimer = 0;
+        this.isClimbing = false;
+        body.setAllowGravity(true);
+        body.setVelocityY(-stats.jumpForce * 0.85);
+      }
+    } else {
+      body.setAllowGravity(true);
+      if (this.combatFsm.state !== 'SkillCast' || events.moveSpeedMultiplier === 1.0) {
+        body.setVelocityX(moveX * stats.moveSpeed * events.moveSpeedMultiplier);
+      }
+
+      if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
+        this.jumpBufferTimer = 0;
+        this.coyoteTimer = 0;
+        if (downHeld && body.blocked.down) {
+          this.dropThroughTimer = 0.22;
+        } else {
+          body.setVelocityY(-stats.jumpForce);
+        }
+      }
+    }
+
+    // Subtle visual animation state feedback on placeholder sprite
+    this.player.setScale(
+      this.combatFsm.state === 'BasicAttackWindup' ? 1.08 : 1.0,
+      this.combatFsm.state === 'SkillCast' ? 0.92 : 1.0
+    );
+
+    this.updateMonsters(dt);
+  }
+
+  private performBasicAttackHit(target: LiveMonster): void {
+    const slash = this.add.arc(
+      this.player.x + this.facing * 26,
+      this.player.y,
+      28,
+      this.facing > 0 ? -60 : 120,
+      this.facing > 0 ? 60 : 240,
+      false,
+      0xfef08a,
+      0.8
+    );
+    this.time.delayedCall(120, () => slash.destroy());
+    this.damageMonster(target, 1.0, 35);
+  }
+
+  public getHotbarSkills(): SkillDefinition[] {
+    const char = this.store.getActiveCharacter();
+    return Object.values(SKILL_DEFINITIONS)
+      .filter(
+        (s) =>
+          s.classId === char.classId &&
+          s.type !== 'passive' &&
+          (char.skillRanks[s.id] ?? 0) > 0
+      )
+      .slice(0, 2); // M1 scope: 2 manually activated skills
+  }
+
+  public triggerSkillById(skillId: string): void {
+    const skill = SKILL_DEFINITIONS[skillId];
+    if (skill) this.combatFsm.queueSkill(skill);
+  }
+
+  private executeSkillEffect(skill: SkillDefinition): void {
+    const char = this.store.getActiveCharacter();
+
+    if (skill.type === 'mobility') {
+      const body = this.player.body as Phaser.Physics.Arcade.Body;
+      body.setVelocityX(this.facing * 420);
+      body.setVelocityY(-140);
+      this.invulnTimer = Math.max(this.invulnTimer, 0.35);
+      this.spawnFloatingText(this.player.x, this.player.y - 30, skill.name, '#7dd3fc');
+    }
+
+    if (skill.damageMultiplier > 0) {
+      const ring = this.add.circle(
+        this.player.x + this.facing * 35,
+        this.player.y,
+        skill.rangePx * 0.65,
+        0x38bdf8,
+        0.28
+      );
+      this.tweens.add({
+        targets: ring,
+        scale: 1.25,
+        alpha: 0,
+        duration: 240,
+        onComplete: () => ring.destroy(),
+      });
+
+      const rank = char.skillRanks[skill.id] ?? 1;
+      const rankBonus = 1 + (rank - 1) * 0.12;
+      for (const m of this.monsters) {
+        if (m.dead) continue;
+        const d = Phaser.Math.Distance.Between(
+          this.player.x,
+          this.player.y,
+          m.sprite.x,
+          m.sprite.y
+        );
+        if (d <= skill.rangePx) {
+          this.damageMonster(m, skill.damageMultiplier * rankBonus, skill.knockbackPx);
+        }
+      }
+    }
+  }
+
+  private damageMonster(
+    m: LiveMonster,
+    multiplier: number,
+    knockbackPx: number
+  ): void {
+    const char = this.store.getActiveCharacter();
+    const stats = computeCharacterStats(char);
+    const hit = calculateDamage(
+      stats.attack,
+      multiplier,
+      m.def.defense,
+      stats.critChance,
+      stats.critMultiplier
+    );
+
+    m.hp = Math.max(0, m.hp - hit.damage);
+    const kbDir = m.sprite.x >= this.player.x ? 1 : -1;
+    (m.sprite.body as Phaser.Physics.Arcade.Body).setVelocityX(kbDir * knockbackPx);
+
+    this.spawnFloatingText(
+      m.sprite.x,
+      m.sprite.y - 24,
+      hit.isCrit ? `${hit.damage}!` : `${hit.damage}`,
+      hit.isCrit ? '#fbbf24' : '#ffffff'
+    );
+
+    if (m.hp <= 0) {
+      this.handleMonsterDeath(m);
+    }
+  }
+
+  private handleMonsterDeath(m: LiveMonster): void {
+    m.dead = true;
+    m.respawnTimer = 6;
+    m.sprite.setVisible(false);
+    (m.sprite.body as Phaser.Physics.Arcade.Body).enable = false;
+    m.hpBarBg.setVisible(false);
+    m.hpBarFill.setVisible(false);
+    m.label.setVisible(false);
+    if (m.telegraphCircle) {
+      m.telegraphCircle.destroy();
+      m.telegraphCircle = undefined;
+    }
+
+    const account = this.store.getState();
+    const char = this.store.getActiveCharacter();
+    account.gold += m.def.goldReward;
+
+    const { levelsGained } = grantCharacterXp(char, m.def.xpReward);
+    this.spawnFloatingText(
+      m.sprite.x,
+      m.sprite.y - 40,
+      `+${m.def.xpReward} XP  +${m.def.goldReward}g`,
+      '#a7f3d0'
+    );
+
+    if (levelsGained > 0) {
+      this.spawnFloatingText(
+        this.player.x,
+        this.player.y - 54,
+        `LEVEL UP! Lv.${char.level}`,
+        '#fde047'
+      );
+    }
+
+    for (const drop of m.def.dropTable) {
+      if (Math.random() < drop.chance) {
+        const def = ITEM_DEFINITIONS[drop.itemId];
+        if (!def || def.category !== 'equipment') continue;
+        const inst = createItemInstance(def.id);
+        if (addItemToBag(char, inst)) {
+          this.spawnFloatingText(m.sprite.x, m.sprite.y - 56, `Loot: ${def.name}`, '#c084fc');
+        }
+      }
+    }
+
+    this.store.notify();
+  }
+
+  private updateMonsters(dt: number): void {
+    const char = this.store.getActiveCharacter();
+    const stats = computeCharacterStats(char);
+
+    for (const m of this.monsters) {
+      if (m.dead) {
+        m.respawnTimer -= dt;
+        if (m.respawnTimer <= 0) {
+          m.dead = false;
+          m.hp = m.def.maxHp;
+          m.sprite.setPosition(m.spawnX, m.spawnY);
+          m.sprite.setVisible(true);
+          (m.sprite.body as Phaser.Physics.Arcade.Body).enable = true;
+          m.hpBarBg.setVisible(true);
+          m.hpBarFill.setVisible(true);
+          m.label.setVisible(true);
+        }
+        continue;
+      }
+
+      if (m.attackCooldown > 0) m.attackCooldown -= dt;
+
+      const distToPlayer = Phaser.Math.Distance.Between(
+        m.sprite.x,
+        m.sprite.y,
+        this.player.x,
+        this.player.y
+      );
+
+      const mBody = m.sprite.body as Phaser.Physics.Arcade.Body;
+      const isTelegraphEnemy = m.def.id === 'stone_boar' || Boolean(m.def.isBoss);
+
+      if (isTelegraphEnemy && m.telegraphTimer > 0) {
+        m.telegraphTimer -= dt;
+        mBody.setVelocityX(0);
+        if (m.telegraphTimer <= 0) {
+          if (m.telegraphCircle) {
+            m.telegraphCircle.destroy();
+            m.telegraphCircle = undefined;
+          }
+          if (distToPlayer < 85 && this.invulnTimer <= 0) {
+            this.applyPlayerDamage(Math.round(m.def.attack * 1.4), stats.defense, stats.maxHp);
+          }
+        }
+      } else if (distToPlayer < 210) {
+        const dir = this.player.x >= m.sprite.x ? 1 : -1;
+        mBody.setVelocityX(dir * m.def.moveSpeed);
+
+        if (isTelegraphEnemy && distToPlayer < 75 && m.attackCooldown <= 0) {
+          m.telegraphTimer = 0.75;
+          m.attackCooldown = 3.2;
+          m.telegraphCircle = this.add.circle(m.sprite.x, m.sprite.y + 6, 80, 0xef4444, 0.22);
+          m.telegraphCircle.setStrokeStyle(2, 0xf87171);
+        } else if (!isTelegraphEnemy && distToPlayer < 38 && m.attackCooldown <= 0 && this.invulnTimer <= 0) {
+          m.attackCooldown = 1.4;
+          this.applyPlayerDamage(m.def.attack, stats.defense, stats.maxHp);
+        }
+      } else {
+        if (m.sprite.x > m.spawnX + m.patrolRadius) m.dir = -1;
+        if (m.sprite.x < m.spawnX - m.patrolRadius) m.dir = 1;
+        mBody.setVelocityX(m.dir * m.def.moveSpeed * 0.6);
+      }
+
+      const ratio = Math.max(0, m.hp / m.def.maxHp);
+      m.hpBarBg.setPosition(m.sprite.x, m.sprite.y - m.def.height / 2 - 10);
+      m.hpBarFill.setPosition(
+        m.sprite.x - (40 * (1 - ratio)) / 2,
+        m.sprite.y - m.def.height / 2 - 10
+      );
+      m.hpBarFill.width = 40 * ratio;
+      m.label.setPosition(m.sprite.x, m.sprite.y - m.def.height / 2 - 22);
+    }
+  }
+
+  private applyPlayerDamage(rawAtk: number, defense: number, maxHp: number): void {
+    const char = this.store.getActiveCharacter();
+    const hit = calculateDamage(rawAtk, 1.0, defense, 0, 1.5, 0.99);
+    char.hp = Math.max(0, char.hp - hit.damage);
+    this.invulnTimer = 0.6;
+    this.combatFsm.applyHitstun(0.2);
+    this.spawnFloatingText(this.player.x, this.player.y - 30, `-${hit.damage}`, '#f87171');
+
+    if (char.hp <= 0) {
+      char.hp = maxHp;
+      this.spawnFloatingText(this.player.x, this.player.y - 46, 'Recovered at Spawn!', '#fca5a5');
+      this.player.setPosition(
+        this.currentMap.defaultSpawn.x,
+        this.currentMap.defaultSpawn.y
+      );
+    }
+    this.store.notify();
+  }
+
+  private spawnFloatingText(
+    x: number,
+    y: number,
+    text: string,
+    color: string
+  ): void {
+    const t = this.add
+      .text(x, y, text, {
+        fontSize: '13px',
+        fontStyle: 'bold',
+        color,
+        stroke: '#0f172a',
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5)
+      .setDepth(30);
+
+    this.tweens.add({
+      targets: t,
+      y: y - 28,
+      alpha: 0,
+      duration: 850,
+      onComplete: () => t.destroy(),
+    });
+  }
+
+  public getSkillCooldowns(): Record<string, number> {
+    return this.combatFsm.skillCooldowns;
+  }
+
+  public getCombatState(): string {
+    return this.combatFsm.state;
+  }
+}
