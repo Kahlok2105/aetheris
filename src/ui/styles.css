@@ -187,7 +187,7 @@ body,
   display: flex;
   flex-direction: column;
   gap: var(--ui-space-1);
-  width: 192px;
+  width: clamp(132px, 22vw, 192px);
 }
 
 .minimap__header {
@@ -220,8 +220,8 @@ body,
 }
 
 .minimap__canvas {
-  width: 176px;
-  height: 104px;
+  width: 100%;
+  aspect-ratio: 176 / 104;
   background: var(--ui-bg);
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-sm);
@@ -318,7 +318,7 @@ body,
   width: 100%;
 }
 
-/* Unified Classic MapleStory + WoW Bottom Dock (Lean) */
+/* Unified Classic MapleStory + WoW Bottom Dock (Lean, container-reactive) */
 .hud-footer {
   position: absolute;
   bottom: 0;
@@ -330,23 +330,23 @@ body,
   justify-content: center;
   opacity: var(--ui-hud-opacity);
   pointer-events: none;
+  container-type: inline-size;
+  container-name: hud-footer;
 }
 
 .hud-dock {
   width: 100%;
-  max-height: clamp(64px, 22dvh, 136px);
-  overflow: hidden;
   background: var(--ui-panel-scrim);
   border-top: 1px solid var(--ui-border);
   box-shadow: inset 0 1px 0 var(--ui-border-subtle), var(--ui-shadow);
   padding:
     var(--ui-space-1)
-    calc(var(--ui-space-3) + var(--ui-safe-right))
+    calc(var(--ui-space-2) + var(--ui-safe-right))
     calc(var(--ui-space-1) + var(--ui-safe-bottom))
-    calc(var(--ui-space-3) + var(--ui-safe-left));
+    calc(var(--ui-space-2) + var(--ui-safe-left));
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .hud-dock__main {
@@ -354,18 +354,18 @@ body,
   flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--ui-space-3);
+  gap: var(--ui-space-2);
   min-width: 0;
 }
 
 .hud-dock__status {
-  flex: 1 1 220px;
-  max-width: 300px;
+  flex: 1 1 200px;
+  max-width: 280px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  min-width: 180px;
-  padding-right: var(--ui-space-3);
+  gap: 2px;
+  min-width: 170px;
+  padding-right: var(--ui-space-2);
   border-right: 1px solid var(--ui-border-subtle);
 }
 
@@ -418,7 +418,7 @@ body,
 .hud-dock__bars {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--ui-space-2);
+  gap: 6px;
 }
 
 .hud-dock__bars .ui-progress__track {
@@ -436,15 +436,16 @@ body,
 .hud-dock__menu {
   flex: 0 0 auto;
   display: grid;
-  grid-template-columns: repeat(3, minmax(64px, 1fr));
+  grid-template-columns: repeat(3, minmax(52px, 1fr));
   grid-template-rows: repeat(2, auto);
   gap: 3px;
   align-items: center;
-  padding-left: var(--ui-space-3);
+  padding-left: var(--ui-space-2);
   border-left: 1px solid var(--ui-border-subtle);
 }
 
 .hud-dock__menu .ui-btn--sm {
+  min-width: 0;
   min-height: 22px;
   padding: 2px 6px;
   font-size: 11px;
@@ -544,8 +545,8 @@ body,
 }
 
 .skill-slot {
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   border-radius: var(--ui-radius-sm);
   background: var(--ui-panel-scrim);
   border: 2px solid var(--ui-info);
@@ -577,8 +578,8 @@ body,
 }
 
 .skill-slot__svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
 }
 
 .skill-slot__glyph {
@@ -708,41 +709,104 @@ body,
   color: var(--ui-danger);
 }
 
+/* Container-reactive dock tiers (match the JS skill-count breakpoint at 800px) */
+@container hud-footer (max-width: 799px) {
+  .hud-dock__status {
+    flex: 1 1 180px;
+    max-width: none;
+    min-width: 160px;
+  }
+
+  .hud-dock__menu {
+    grid-template-columns: repeat(3, minmax(48px, 1fr));
+    padding-left: var(--ui-space-1);
+  }
+
+  .skill-slot {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+/* Compact two-row dock: status + 4 skills, then menu, then XP */
+@container hud-footer (max-width: 619px) {
+  .hud-dock__main {
+    flex-wrap: wrap;
+    gap: 4px 6px;
+  }
+
+  .hud-dock__status {
+    flex: 1 1 180px;
+    min-width: 0;
+    border-right: none;
+    padding-right: 0;
+  }
+
+  .hud-dock__bars {
+    gap: 4px;
+  }
+
+  .hud-dock__bars .ui-progress__header {
+    font-size: 10px;
+    gap: 2px;
+  }
+
+  .hud-dock__actionbar {
+    order: 2;
+    flex: 0 0 auto;
+  }
+
+  .hud-dock__menu {
+    order: 3;
+    flex: 1 0 100%;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 3px;
+    padding-left: 0;
+    border-left: none;
+  }
+
+  .hud-dock__menu .ui-btn--sm {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 22px;
+    padding: 2px 5px;
+    font-size: 10px;
+  }
+
+  .skill-slot {
+    width: 32px;
+    height: 32px;
+    padding: 2px;
+  }
+
+  .skill-slot__key {
+    font-size: 9px;
+  }
+
+  .skill-slot__svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .skill-slot-wrap .skill-slot__tooltip,
+  .skill-slot-wrap:last-child .skill-slot__tooltip {
+    left: 0;
+    right: auto;
+    transform: none;
+    max-width: min(210px, 78vw);
+  }
+}
+
 @media (max-width: 768px) {
   .kb-hint {
     display: none;
   }
 }
 
-/* Medium / Tablet & Narrow Desktop: wrap action bar cleanly so sections never overlap */
-@media (max-width: 900px) {
-  .hud-dock__main {
-    flex-wrap: wrap;
-    gap: var(--ui-space-1) var(--ui-space-2);
-  }
-
-  .hud-dock__status {
-    flex: 1 1 200px;
-    max-width: none;
-    border-right: none;
-    padding-right: 0;
-  }
-
-  .hud-dock__menu {
-    border-left: none;
-    padding-left: 0;
-  }
-
-  .hud-dock__actionbar {
-    order: 3;
-    flex: 1 0 100%;
-    width: 100%;
-    padding-top: 2px;
-    border-top: 1px solid var(--ui-border-subtle);
-  }
-}
-
-/* Narrow portrait (375x667 and <= 640px) */
+/* Narrow portrait (375x667 and <= 640px): minimap + touch layer only.
+   The footer itself reacts to its own width through container queries above. */
 @media (max-width: 640px) {
   .hud-top-right {
     top: calc(var(--ui-space-2) + var(--ui-safe-top));
@@ -750,86 +814,15 @@ body,
   }
 
   .minimap {
-    width: 148px;
     padding: var(--ui-space-1);
   }
 
-  .minimap__canvas {
-    width: 138px;
-    height: 78px;
+  .minimap__title {
+    font-size: 11px;
   }
 
-  .hud-footer {
-    left: 0;
-    right: 0;
-    bottom: 0;
-    padding: 0;
-  }
-
-  .hud-dock {
-    max-height: clamp(64px, 22dvh, 118px);
-    padding:
-      var(--ui-space-1)
-      calc(var(--ui-space-2) + var(--ui-safe-right))
-      calc(var(--ui-space-1) + var(--ui-safe-bottom))
-      calc(var(--ui-space-2) + var(--ui-safe-left));
-    gap: 3px;
-  }
-
-  .hud-dock__main {
-    flex-wrap: wrap;
-    gap: 3px var(--ui-space-2);
-  }
-
-  .hud-dock__status {
-    flex: 1 1 140px;
-    min-width: 130px;
-    border-right: none;
-    padding-right: 0;
-    gap: 2px;
-  }
-
-  .hud-dock__bars {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--ui-space-1);
-  }
-
-  .hud-dock__menu {
-    display: grid;
-    grid-template-columns: repeat(3, auto);
-    grid-template-rows: repeat(2, auto);
-    gap: 2px;
-    padding-left: 0;
-    border-left: none;
-  }
-
-  .hud-dock__menu .ui-btn--sm {
-    min-height: 20px;
-    min-width: 0;
-    padding: 2px 5px;
+  .minimap__safe-badge {
     font-size: 10px;
-  }
-
-  .hud-dock__actionbar {
-    order: 3;
-    flex: 1 0 100%;
-    width: 100%;
-    justify-content: flex-start;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .skill-hotbar {
-    gap: 3px;
-    flex-wrap: nowrap;
-    margin: 0 auto;
-  }
-
-  .skill-slot {
-    width: 34px;
-    height: 34px;
-    padding: 2px;
   }
 
   .hud-touch-layer {
@@ -852,7 +845,7 @@ body,
   }
 }
 
-/* Short mobile landscape */
+/* Short mobile landscape: shave vertical padding; layout follows container width */
 @media (max-height: 440px) and (orientation: landscape) {
   .hud-top-right {
     top: calc(var(--ui-space-1) + var(--ui-safe-top));
@@ -860,92 +853,28 @@ body,
   }
 
   .minimap {
-    width: 148px;
+    width: clamp(124px, 18vw, 148px);
     padding: var(--ui-space-1);
   }
 
-  .minimap__canvas {
-    width: 138px;
-    height: 72px;
-  }
-
-  .hud-footer {
-    left: 0;
-    right: 0;
-    bottom: 0;
-    padding: 0;
-  }
-
   .hud-dock {
-    max-height: clamp(56px, 22dvh, 76px);
-    padding:
-      var(--ui-space-1)
-      calc(var(--ui-space-2) + var(--ui-safe-right))
-      calc(var(--ui-space-1) + var(--ui-safe-bottom))
-      calc(var(--ui-space-2) + var(--ui-safe-left));
+    padding-top: 2px;
+    padding-bottom: calc(2px + var(--ui-safe-bottom));
     gap: 2px;
   }
 
-  .hud-dock__main {
-    flex-wrap: nowrap;
-    gap: var(--ui-space-2);
+  .hud-dock__exp .ui-progress__track {
+    height: 4px;
   }
 
-  .hud-dock__status {
-    flex: 0 1 180px;
-    min-width: 140px;
-    padding-right: var(--ui-space-2);
-    border-right: 1px solid var(--ui-border-subtle);
-  }
-
-  .hud-dock__actionbar {
-    order: 0;
-    flex: 1 1 auto;
-    width: auto;
-    padding-top: 0;
-    border-top: none;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .hud-dock__bars {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .hud-dock__menu {
-    display: grid;
-    grid-template-columns: repeat(3, auto);
-    grid-template-rows: repeat(2, auto);
-    gap: 2px;
-    padding-left: var(--ui-space-2);
-    border-left: 1px solid var(--ui-border-subtle);
-  }
-
-  .hud-dock__meta-row,
   .kb-hint {
     display: none;
-  }
-
-  .ui-progress__header {
-    font-size: var(--ui-text-xs);
-  }
-
-  .ui-progress__track {
-    height: 6px;
-  }
-
-  .skill-slot {
-    width: 48px;
-    min-height: 48px;
-    padding: 2px;
   }
 
   .hud-touch-layer {
     left: calc(var(--ui-space-2) + var(--ui-safe-left));
     right: calc(var(--ui-space-2) + var(--ui-safe-right));
-    bottom: calc(var(--ui-space-5) * 5 + var(--ui-space-2) + var(--ui-safe-bottom));
+    bottom: calc(var(--hud-footer-height, 76px) + var(--ui-space-2));
   }
 }
 

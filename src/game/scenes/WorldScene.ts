@@ -22,6 +22,7 @@ import {
   computeCharacterStats,
 } from '../../core/systems/stats';
 import { sharedInput } from '../input/InputManager';
+import { getRenderPixelRatio } from '../renderScale';
 
 interface LiveMonster {
   id: string;
@@ -69,6 +70,9 @@ export class WorldScene extends Phaser.Scene {
   create(): void {
     sharedInput.attachScene(this);
     this.generateTextures();
+    // Canvas backing pixels are multiplied by dpr, so zoom the camera by dpr to
+    // keep the same world view in CSS pixels.
+    this.cameras.main.setZoom(getRenderPixelRatio());
 
     const active = this.store.getActiveCharacter();
     this.lastCharacterId = active.id;
@@ -84,6 +88,22 @@ export class WorldScene extends Phaser.Scene {
         const cls = CLASS_CONFIGS[curr.classId];
         this.player.setTint(Phaser.Display.Color.HexStringToColor(cls.colorHex).color);
       }
+    });
+  }
+
+  /**
+   * World labels are Phaser Text textures. Rasterize them at the device pixel
+   * ratio so they stay sharp on high-density screens instead of being stretched.
+   */
+  private addWorldText(
+    x: number,
+    y: number,
+    content: string,
+    style: Phaser.Types.GameObjects.Text.TextStyle
+  ): Phaser.GameObjects.Text {
+    return this.add.text(x, y, content, {
+      ...style,
+      resolution: getRenderPixelRatio(),
     });
   }
 
@@ -172,42 +192,37 @@ export class WorldScene extends Phaser.Scene {
         this.add.rectangle(lx, 608, 6, 64, 0x475569);
         this.add.circle(lx, 574, 10, 0xfef08a, 0.85);
       }
-      this.add
-        .text(map.width / 2, 48, 'SAFE ZONE — No Combat', {
-          fontSize: '12px',
-          fontStyle: 'bold',
-          color: '#86efac',
-          backgroundColor: '#0f172a99',
-          padding: { x: 8, y: 4 },
-        })
-        .setOrigin(0.5);
+      this.addWorldText(map.width / 2, 48, 'SAFE ZONE — No Combat', {
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#86efac',
+        backgroundColor: '#0f172a99',
+        padding: { x: 8, y: 4 },
+      }).setOrigin(0.5);
     }
 
     for (const node of map.resourceNodes) {
       const nodeColor = node.type === 'mining' ? 0x94a3b8 : 0x4ade80;
       this.add.circle(node.x, node.y, 12, nodeColor, 0.9);
-      this.add
-        .text(node.x, node.y - 20, node.label, {
-          fontSize: '10px',
-          color: '#cbd5e1',
-          stroke: '#0f172a',
-          strokeThickness: 2,
-        })
-        .setOrigin(0.5);
+      this.addWorldText(node.x, node.y - 20, node.label, {
+        fontSize: '11px',
+        color: '#cbd5e1',
+        backgroundColor: '#0f172ab3',
+        padding: { x: 3, y: 1 },
+      }).setOrigin(0.5);
     }
 
     // Town NPCs
     for (const npc of map.npcs ?? []) {
       this.add.rectangle(npc.x, npc.y, 24, 38, 0x38bdf8, 0.9).setDepth(5);
       this.add.circle(npc.x, npc.y - 24, 8, 0xfde68a).setDepth(5);
-      this.add
-        .text(npc.x, npc.y - 44, `${npc.name}\n[${npc.role}] (E)`, {
-          fontSize: '10px',
-          align: 'center',
-          color: '#e0f2fe',
-          stroke: '#0f172a',
-          strokeThickness: 3,
-        })
+      this.addWorldText(npc.x, npc.y - 44, `${npc.name}\n[${npc.role}] (E)`, {
+        fontSize: '11px',
+        align: 'center',
+        color: '#e0f2fe',
+        backgroundColor: '#0f172ab3',
+        padding: { x: 4, y: 2 },
+      })
         .setOrigin(0.5)
         .setDepth(6);
     }
@@ -216,16 +231,15 @@ export class WorldScene extends Phaser.Scene {
     for (const hint of map.tutorialHints ?? []) {
       this.add.rectangle(hint.x, hint.y + 18, 6, 36, 0x78350f).setDepth(2);
       this.add.rectangle(hint.x, hint.y, 28, 18, 0xb45309).setDepth(2);
-      this.add
-        .text(hint.x, hint.y - 30, `${hint.title}\n${hint.body}`, {
-          fontSize: '11px',
-          align: 'center',
-          color: '#fef3c7',
-          backgroundColor: '#0f172acc',
-          padding: { x: 6, y: 4 },
-          stroke: '#0f172a',
-          strokeThickness: 2,
-        })
+      this.addWorldText(hint.x, hint.y - 30, `${hint.title}\n${hint.body}`, {
+        fontSize: '11px',
+        align: 'center',
+        color: '#fef3c7',
+        backgroundColor: '#0f172acc',
+        padding: { x: 6, y: 4 },
+        stroke: '#0f172a',
+        strokeThickness: 2,
+      })
         .setOrigin(0.5)
         .setDepth(4);
     }
@@ -244,15 +258,14 @@ export class WorldScene extends Phaser.Scene {
         yoyo: true,
         repeat: -1,
       });
-      this.add
-        .text(portal.x, portal.y - 50, `${portal.label}\n[E or ↑]`, {
-          fontSize: '11px',
-          align: 'center',
-          fontStyle: 'bold',
-          color: '#bae6fd',
-          stroke: '#0f172a',
-          strokeThickness: 3,
-        })
+      this.addWorldText(portal.x, portal.y - 50, `${portal.label}\n[E or ↑]`, {
+        fontSize: '11px',
+        align: 'center',
+        fontStyle: 'bold',
+        color: '#bae6fd',
+        backgroundColor: '#0f172ab3',
+        padding: { x: 4, y: 2 },
+      })
         .setOrigin(0.5)
         .setDepth(6);
     }
@@ -318,12 +331,17 @@ export class WorldScene extends Phaser.Scene {
 
     const hpBarBg = this.add.rectangle(x, y - def.height / 2 - 10, 40, 5, 0x0f172a);
     const hpBarFill = this.add.rectangle(x, y - def.height / 2 - 10, 40, 5, 0xef4444);
-    const label = this.add
-      .text(x, y - def.height / 2 - 22, `Lv.${def.level} ${def.name}`, {
-        fontSize: '10px',
+    const label = this.addWorldText(
+      x,
+      y - def.height / 2 - 22,
+      `Lv.${def.level} ${def.name}`,
+      {
+        fontSize: '11px',
         color: '#e2e8f0',
-      })
-      .setOrigin(0.5);
+        backgroundColor: '#0f172aa6',
+        padding: { x: 4, y: 1 },
+      }
+    ).setOrigin(0.5);
 
     const role =
       def.id === 'stone_boar' || Boolean(def.isBoss) ? 'telegraph' : 'rusher';
@@ -915,14 +933,13 @@ export class WorldScene extends Phaser.Scene {
     text: string,
     color: string
   ): void {
-    const t = this.add
-      .text(x, y, text, {
-        fontSize: '13px',
-        fontStyle: 'bold',
-        color,
-        stroke: '#0f172a',
-        strokeThickness: 3,
-      })
+    const t = this.addWorldText(x, y, text, {
+      fontSize: '13px',
+      fontStyle: 'bold',
+      color,
+      stroke: '#0f172a',
+      strokeThickness: 3,
+    })
       .setOrigin(0.5)
       .setDepth(30);
 

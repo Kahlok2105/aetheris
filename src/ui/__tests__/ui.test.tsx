@@ -302,6 +302,30 @@ describe('M1 HUD & Modal Integration', () => {
     expect(touchLayer?.querySelector('[aria-label="Jump"]')).toBeTruthy();
   });
 
+  it('reduces the skill hotbar from 8 slots to 4 on narrow viewports', () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 500,
+    });
+    try {
+      const { bridge } = createMockBridge();
+      const { container } = render(<App bridge={bridge} />);
+      const slots = container.querySelectorAll(
+        '.hud-dock__actionbar .skill-slot'
+      );
+      expect(slots.length).toBe(4);
+      expect(
+        screen.queryByRole('button', { name: 'Empty skill slot 8' })
+      ).toBeNull();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        value: originalWidth,
+      });
+    }
+  });
+
   it('requires confirmation before resetting profile and returning to Tutorial Meadow', () => {
     const { bridge, spies } = createMockBridge();
     render(<App bridge={bridge} />);
