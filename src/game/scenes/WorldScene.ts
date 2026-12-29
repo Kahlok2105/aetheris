@@ -63,7 +63,12 @@ const MODAL_NPC_IDS = new Set([
 export class WorldScene extends Phaser.Scene {
   private store!: GameStore;
   private currentMap!: MapDefinition;
-  private player!: Phaser.Physics.Arcade.Sprite;
+  private player!: Phaser.GameObjects.Container;
+  private playerRig!: Phaser.GameObjects.Container;
+  private playerBaseSprite!: Phaser.GameObjects.Sprite;
+  private playerIdleTween?: Phaser.Tweens.Tween;
+  private townBgTile?: Phaser.GameObjects.TileSprite;
+  private spriteBottomPadCache = new Map<string, number>();
   private platforms!: Phaser.Physics.Arcade.StaticGroup;
   private monsters: LiveMonster[] = [];
   private npcMarkers = new Map<string, Phaser.GameObjects.Text>();
@@ -88,12 +93,22 @@ export class WorldScene extends Phaser.Scene {
     this.store = data.store;
   }
 
+  preload(): void {
+    this.load.image('player_base', 'assets/sprites/player_base_64x64.png');
+    this.load.image('npc_elder_rowan', 'assets/sprites/npc_elder_rowan_64x64.png');
+    this.load.image('npc_merchant_lyra', 'assets/sprites/npc_merchant_lyra_64x64.png');
+    this.load.image('npc_blacksmith_kael', 'assets/sprites/npc_blacksmith_kael_64x64.png');
+    this.load.image('npc_keeper_mira', 'assets/sprites/npc_keeper_mir_64x64.png');
+    this.load.image('maple_grove_bg', 'assets/backgrounds/maple_grove_bg.png');
+  }
+
   create(): void {
     sharedInput.attachScene(this);
     this.generateTextures();
     // Canvas backing pixels are multiplied by dpr, so zoom the camera by dpr to
     // keep the same world view in CSS pixels.
     this.cameras.main.setZoom(getRenderPixelRatio());
+    this.scale.on('resize', this.handleResize, this);
 
     const active = this.store.getActiveCharacter();
     this.lastCharacterId = active.id;
@@ -106,8 +121,6 @@ export class WorldScene extends Phaser.Scene {
         this.combatFsm = new CombatStateMachine();
         this.loadMap(curr.currentMapId);
       } else if (this.player) {
-        const cls = CLASS_CONFIGS[curr.classId];
-        this.player.setTint(Phaser.Display.Color.HexStringToColor(cls.colorHex).color);
         this.refreshNpcMarkers();
       }
     });
@@ -161,8 +174,71 @@ export class WorldScene extends Phaser.Scene {
     g.destroy();
   }
 
+  private handleResize(gameSize?: Phaser.Structs.Size): void {
+    this.layoutTownBackground(gameSize?.width, gameSize?.height);
+  }
+
+  private layoutTownBackground(canvasWidth?: number, canvasHeight?: number): void {
+    if (!this.townBgTile || !this.townBgTile.scene) return;
+    const zoom = this.cameras.main.zoom || 1;
+    const camW = canvasWidth ?? this.cameras.main.width;
+    const camH = canvasHeight ?? this.cameras.main.height;
+    const viewW = camW / zoom;
+    const viewH = camH / zoom;
+    const src = this.textures
+      .get('maple_grove_bg')
+      .getSourceImage() as HTMLImageElement;
+    const texH = src?.height || 270;
+    const tileScale = Math.max(0.5, viewH / texH);
+
+    this.townBgTile.setOrigin(0.5, 0.5);
+    this.townBgTile.setPosition(camW / 2, camH / 2);
+    this.townBgTile.setSize(viewW, viewH);
+    this.townBgTile.setTileScale(tileScale, tileScale);
+  }
+
+  private getSpriteBottomPadding(key: string): number {
+    const cached = this.spriteBottomPadCache.get(key);
+    if (cached !== undefined) return cached;
+    if (!this.textures.exists(key) || typeof document === 'undefined') {
+      return 0;
+    }
+
+    const src = this.textures.get(key).getSourceImage() as
+      | HTMLImageElement
+      | HTMLCanvasElement
+      | undefined;
+    if (!src || !src.width || !src.height) return 0;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = src.width;
+    canvas.height = src.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return 0;
+
+    ctx.drawImage(src, 0, 0);
+    const { data, width, height } = ctx.getImageData(0, 0, src.width, src.height);
+    let maxY = height - 1;
+    let found = false;
+    for (let y = height - 1; y >= 0 && !found; y--) {
+      const rowOffset = y * width * 4;
+      for (let x = 0; x < width; x++) {
+        if (data[rowOffset + x * 4 + 3] > 0) {
+          maxY = y;
+          found = true;
+          break;
+        }
+      }
+    }
+
+    const pad = found ? height - 1 - maxY : 0;
+    this.spriteBottomPadCache.set(key, pad);
+    return pad;
+  }
+
   public loadMap(mapId: string, spawnX?: number, spawnY?: number): void {
     this.children.removeAll(true);
+    this.townBgTile = undefined;
     this.monsters = [];
     this.npcMarkers.clear();
     this.isClimbing = false;
@@ -176,24 +252,34 @@ export class WorldScene extends Phaser.Scene {
     this.physics.world.setBounds(0, 0, map.width, map.height);
     this.cameras.main.setBounds(0, 0, map.width, map.height);
 
-    // Sky background
-    const bg = this.add.graphics();
-    const topCol = Phaser.Display.Color.HexStringToColor(map.skyTopHex).color;
-    const botCol = Phaser.Display.Color.HexStringToColor(map.skyBottomHex).color;
-    bg.fillGradientStyle(topCol, topCol, botCol, botCol, 1);
-    bg.fillRect(0, 0, map.width, map.height);
+    // Sky / Town Backdrop
+    if (map.id === 'town_maple_grove' && this.textures.exists('maple_grove_bg')) {
+      this.townBgTile = this.add
+        .tileSprite(0, 0, map.width, map.height, 'maple_grove_bg')
+        .setOrigin(0.5, 0.5)
+        .setScrollFactor(0, 0)
+        .setDepth(-10);
+      this.layoutTownBackground();
+    } else {
+      const bg = this.add.graphics();
+      const topCol = Phaser.Display.Color.HexStringToColor(map.skyTopHex).color;
+      const botCol = Phaser.Display.Color.HexStringToColor(map.skyBottomHex).color;
+      bg.fillGradientStyle(topCol, topCol, botCol, botCol, 1);
+      bg.fillRect(0, 0, map.width, map.height);
 
-    bg.fillStyle(0x0f172a, 0.25);
-    for (let x = 0; x < map.width; x += 260) {
-      bg.fillTriangle(x, map.height, x + 140, map.height - 220, x + 300, map.height);
+      bg.fillStyle(0x0f172a, 0.25);
+      for (let x = 0; x < map.width; x += 260) {
+        bg.fillTriangle(x, map.height, x + 140, map.height - 220, x + 300, map.height);
+      }
     }
 
     // Platforms
     this.platforms = this.physics.add.staticGroup();
+    const isTown = map.id === 'town_maple_grove';
     for (const p of map.platforms) {
-      const platColor = p.oneWay ? 0x92400e : 0x334155;
-      const trimColor = p.oneWay ? 0xd97706 : 0x475569;
       const platHeight = p.oneWay ? 20 : Math.max(20, map.height - p.y);
+      const isTownGround = isTown && !p.oneWay;
+      const platColor = p.oneWay ? 0x92400e : isTownGround ? 0x4d3f33 : 0x334155;
       const rect = this.add.rectangle(
         p.x + p.width / 2,
         p.y + platHeight / 2,
@@ -201,16 +287,42 @@ export class WorldScene extends Phaser.Scene {
         platHeight,
         platColor
       );
-      if (!p.oneWay && platHeight > 24) {
-        const sub = this.add.graphics();
-        sub.fillStyle(0x1e293b, 0.55);
-        sub.fillRect(p.x, p.y + 22, p.width, platHeight - 22);
-        sub.lineStyle(1, 0x475569, 0.25);
-        for (let sx = p.x + 48; sx < p.x + p.width; sx += 64) {
-          sub.lineBetween(sx, p.y + 22, sx, p.y + platHeight);
+
+      if (isTownGround) {
+        const grassHeight = Math.min(16, platHeight);
+        const groundGfx = this.add.graphics();
+        // Muted sage-olive top grass lip
+        groundGfx.fillStyle(0x6e8b4a, 1);
+        groundGfx.fillRect(p.x, p.y, p.width, grassHeight);
+        // Subtle grass underside shadow & crisp dark-espresso top edge
+        groundGfx.fillStyle(0x231f1a, 1);
+        groundGfx.fillRect(p.x, p.y, p.width, 2);
+        if (platHeight > grassHeight + 2) {
+          groundGfx.fillStyle(0x3a2f26, 0.75);
+          groundGfx.fillRect(p.x, p.y + grassHeight, p.width, 3);
+          // Subtle recessed soil seams
+          groundGfx.lineStyle(1, 0x382d24, 0.45);
+          for (let sx = p.x + 48; sx < p.x + p.width; sx += 64) {
+            groundGfx.lineBetween(sx, p.y + grassHeight + 3, sx, p.y + platHeight);
+          }
+          for (let sy = p.y + grassHeight + 28; sy < p.y + platHeight; sy += 28) {
+            groundGfx.lineBetween(p.x, sy, p.x + p.width, sy);
+          }
         }
+      } else {
+        const trimColor = p.oneWay ? 0xd97706 : 0x475569;
+        if (!p.oneWay && platHeight > 24) {
+          const sub = this.add.graphics();
+          sub.fillStyle(0x1e293b, 0.55);
+          sub.fillRect(p.x, p.y + 22, p.width, platHeight - 22);
+          sub.lineStyle(1, 0x475569, 0.25);
+          for (let sx = p.x + 48; sx < p.x + p.width; sx += 64) {
+            sub.lineBetween(sx, p.y + 22, sx, p.y + platHeight);
+          }
+        }
+        this.add.rectangle(p.x + p.width / 2, p.y + 2, p.width, 4, trimColor);
       }
-      this.add.rectangle(p.x + p.width / 2, p.y + 2, p.width, 4, trimColor);
+
       this.physics.add.existing(rect, true);
       const body = rect.body as Phaser.Physics.Arcade.StaticBody;
       body.setSize(p.width, platHeight);
@@ -256,9 +368,24 @@ export class WorldScene extends Phaser.Scene {
 
     // Town NPCs
     for (const npc of map.npcs ?? []) {
-      this.add.rectangle(npc.x, npc.y, 24, 38, 0x38bdf8, 0.9).setDepth(5);
-      this.add.circle(npc.x, npc.y - 24, 8, 0xfde68a).setDepth(5);
-      this.addWorldText(npc.x, npc.y - 44, `${npc.name}\n[${npc.role}] (E)`, {
+      const groundPlat = map.platforms.find(
+        (p) => npc.x >= p.x && npc.x <= p.x + p.width && p.y >= npc.y
+      );
+      const groundY = groundPlat ? groundPlat.y : npc.y + 35;
+
+      if (this.textures.exists(npc.id)) {
+        const bottomPad = this.getSpriteBottomPadding(npc.id);
+        this.add
+          .sprite(npc.x, groundY + bottomPad, npc.id)
+          .setOrigin(0.5, 1)
+          .setScale(1)
+          .setDepth(5);
+      } else {
+        this.add.rectangle(npc.x, npc.y, 24, 38, 0x38bdf8, 0.9).setDepth(5);
+        this.add.circle(npc.x, npc.y - 24, 8, 0xfde68a).setDepth(5);
+      }
+
+      this.addWorldText(npc.x, groundY - 76, `${npc.name}\n[${npc.role}] (E)`, {
         fontSize: '11px',
         align: 'center',
         color: '#e0f2fe',
@@ -268,7 +395,7 @@ export class WorldScene extends Phaser.Scene {
         .setOrigin(0.5)
         .setDepth(6);
 
-      const marker = this.addWorldText(npc.x, npc.y - 72, '', {
+      const marker = this.addWorldText(npc.x, groundY - 102, '', {
         fontSize: '16px',
         fontStyle: 'bold',
         color: '#fde047',
@@ -325,14 +452,46 @@ export class WorldScene extends Phaser.Scene {
         .setDepth(6);
     }
 
-    // Player
+    // Player (Container-based paper-doll rig with preserved 28x42 Arcade physics body)
     const startX = spawnX ?? map.defaultSpawn.x;
     const startY = spawnY ?? map.defaultSpawn.y;
-    const cls = CLASS_CONFIGS[active.classId];
-    this.player = this.physics.add.sprite(startX, startY, 'player_box');
-    this.player.setCollideWorldBounds(true);
-    this.player.setTint(Phaser.Display.Color.HexStringToColor(cls.colorHex).color);
+    void CLASS_CONFIGS[active.classId];
+
+    this.player = this.add.container(startX, startY);
     this.player.setDepth(10);
+    this.physics.add.existing(this.player);
+
+    const playerBody = this.player.body as Phaser.Physics.Arcade.Body;
+    playerBody.setSize(28, 42);
+    playerBody.setOffset(-14, -21);
+    playerBody.setCollideWorldBounds(true);
+
+    // Visual rig anchored at the feet (body bottom = container.y + 21)
+    const playerKey = this.textures.exists('player_base') ? 'player_base' : 'player_box';
+    const playerBottomPad = this.getSpriteBottomPadding(playerKey);
+    this.playerRig = this.add.container(0, 21);
+    this.playerBaseSprite = this.add
+      .sprite(0, playerBottomPad, playerKey)
+      .setOrigin(0.5, 1);
+    this.playerRig.add(this.playerBaseSprite);
+
+    // Future paper-doll layer hooks (anchored relative to feet in playerRig):
+    // - hatAnchor:    child layer above head (y ~ -52)
+    // - weaponAnchor: child layer in main hand (x ~ 14, y ~ -22)
+    // - offhandAnchor: child layer in off hand (x ~ -14, y ~ -22)
+
+    this.player.add(this.playerRig);
+    this.playerRig.setScale(this.facing < 0 ? -1 : 1, 1);
+
+    this.playerIdleTween?.stop();
+    this.playerIdleTween = this.tweens.add({
+      targets: this.playerBaseSprite,
+      y: playerBottomPad - 1.5,
+      duration: 650,
+      ease: 'Sine.easeInOut',
+      yoyo: true,
+      repeat: -1,
+    });
 
     this.physics.add.collider(
       this.player,
@@ -420,6 +579,10 @@ export class WorldScene extends Phaser.Scene {
 
   update(_time: number, deltaMs: number): void {
     const dt = Math.min(0.05, deltaMs / 1000);
+    if (this.townBgTile) {
+      this.townBgTile.tilePositionX =
+        (this.cameras.main.scrollX * 0.2) / (this.townBgTile.tileScaleX || 1);
+    }
     const char = this.store.getActiveCharacter();
     const stats = computeCharacterStats(char);
     const body = this.player.body as Phaser.Physics.Arcade.Body;
@@ -550,7 +713,10 @@ export class WorldScene extends Phaser.Scene {
     });
 
     this.facing = events.newFacing;
-    this.player.setFlipX(this.facing < 0);
+    this.playerRig.setScale(
+      this.facing < 0 ? -1 : 1,
+      this.combatFsm.state === 'SkillCast' ? 0.92 : 1.0
+    );
 
     // Handle executed manual skill
     if (events.skillExecuted) {
@@ -579,7 +745,7 @@ export class WorldScene extends Phaser.Scene {
       );
       if (newDir !== null) {
         this.facing = newDir;
-        this.player.setFlipX(this.facing < 0);
+        this.playerRig.setScale(this.facing < 0 ? -1 : 1, 1.0);
       }
     }
 
@@ -614,9 +780,10 @@ export class WorldScene extends Phaser.Scene {
       }
     }
 
-    // Subtle visual animation state feedback on placeholder sprite
-    this.player.setScale(
-      this.combatFsm.state === 'BasicAttackWindup' ? 1.08 : 1.0,
+    // Subtle visual animation state feedback on player rig
+    const windupScale = this.combatFsm.state === 'BasicAttackWindup' ? 1.08 : 1.0;
+    this.playerRig.setScale(
+      (this.facing < 0 ? -1 : 1) * windupScale,
       this.combatFsm.state === 'SkillCast' ? 0.92 : 1.0
     );
 

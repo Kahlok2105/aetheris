@@ -41,7 +41,9 @@ export function createPhaserGame(
     height: Math.max(1, Math.round(initial.height * dpr)),
     backgroundColor: '#0f172a',
     render: {
+      pixelArt: true,
       roundPixels: true,
+      antialias: false,
     },
     scale: {
       mode: Phaser.Scale.NONE,
