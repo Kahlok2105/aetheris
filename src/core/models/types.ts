@@ -1,6 +1,22 @@
-export type ClassId = 'vanguard' | 'marksman' | 'arcanist';
+export type ClassNodeId =
+  | 'novice'
+  | 'warrior'
+  | 'templar'
+  | 'seraph'
+  | 'berserker'
+  | 'juggernaut'
+  | 'scout'
+  | 'ranger'
+  | 'marksman'
+  | 'assassin'
+  | 'phantom'
+  | 'mage'
+  | 'sorcerer'
+  | 'archmage'
+  | 'naturalist'
+  | 'druid';
 
-export type JobTier = 0 | 1 | 2;
+export type JobTier = 0 | 1 | 2 | 3;
 
 /**
  * 12-slot equipment architecture:
@@ -90,7 +106,7 @@ export interface ItemDefinition {
   rarity: ItemRarity;
   slot?: EquipSlot;
   visualKey?: string;
-  requiredClass?: ClassId[];
+  requiredClass?: ClassNodeId[];
   requiredLevel?: number;
   tradable: boolean;
   description: string;
@@ -136,6 +152,10 @@ export interface QuestDefinition {
   giverNpcId: string;
   turnInNpcId: string;
   nextQuestId?: string;
+  prerequisiteQuestId?: string | null;
+  requiredLevel?: number;
+  requiredClassNodeId?: ClassNodeId;
+  advanceJobOnTurnIn?: boolean;
   objectives: QuestObjectiveDef[];
   rewards: {
     xp: number;
@@ -154,7 +174,7 @@ export type SkillType = 'active' | 'buff' | 'mobility' | 'passive';
 export interface SkillDefinition {
   id: string;
   name: string;
-  classId?: ClassId;
+  classNodeId?: ClassNodeId;
   requiredJobTier?: JobTier;
   type: SkillType;
   maxRank: number;
@@ -172,17 +192,6 @@ export interface SkillDefinition {
   };
 }
 
-export interface JobDefinition {
-  id: string;
-  name: string;
-  classId: ClassId;
-  tier: JobTier;
-  requiredLevel: number;
-  parentJobId?: string;
-  description: string;
-  bonuses: Partial<CombatStats>;
-}
-
 export type IdleActivityType =
   | 'mining'
   | 'herbalism'
@@ -198,9 +207,7 @@ export interface IdleAssignment {
 export interface CharacterState {
   id: string;
   name: string;
-  classId: ClassId;
-  jobId: string;
-  jobTier: JobTier;
+  classNodeId: ClassNodeId;
   level: number;
   xp: number;
   hp: number;

@@ -32,7 +32,7 @@ Inspired by the platforming exploration, job identity, and world charm of classi
   - `src/platform/` — Local persistence (`storage.ts`).
 
 ### 2.2 Cloud-Ready Interfaces (`src/core/models/types.ts`)
-- `ISaveRepository` + `SaveEnvelope` (`schemaVersion: 2`, `accountId`, `revision`, `updatedAtUtcMs`, `payload`).
+- `ISaveRepository` + `SaveEnvelope` (`schemaVersion: 3`, `accountId`, `revision`, `updatedAtUtcMs`, `payload`).
 - `ITimeProvider` (`nowMs()`, `isTrustedServerTime()`, `getElapsedSince(lastTimestampMs, maxCapSeconds)`).
 - `IInventoryService` + `InventoryTransaction` (`equip`, `unequip`, `depositToBank`, `withdrawFromBank` gated by `tradable: boolean`, every `ItemInstance` carrying a unique `uid`).
 
@@ -63,13 +63,13 @@ Every class benefits from all 5 attributes (no single-stat trap):
 ---
 
 ## 5. 16-Node Class Tree & Tier 1 Skills (`src/core/data/classes.ts`, `skills.ts`)
-Supersedes the provisional 3-archetype names (`Vanguard`, `Marksman`, `Arcanist`) in `gdd_prd_architecture.pdf` §4 with a tag-driven 16-node tree (`CLASS_TREE`). Legacy `CLASS_CONFIGS`, `JOB_DEFINITIONS`, and `SKILL_DEFINITIONS` remain as `TODO(M3)` read-only compatibility shims until M3 migrates saves/combat.
+Uses a tag-driven 16-node class tree (`CLASS_TREE`) for character identity, base stats, advancement, and skills. Characters store their current class node in `classNodeId`.
 
 ```mermaid
 flowchart TD
   novice["Novice (T0 · Implemented)"] --> warrior["Warrior (T1 · Implemented)"]
-  novice --> scout["Scout (T1)"]
-  novice --> mage["Mage (T1)"]
+  novice --> scout["Scout (T1 · Implemented)"]
+  novice --> mage["Mage (T1 · Implemented)"]
   warrior --> templar["Templar (T2)"] --> seraph["Seraph (T3)"]
   warrior --> berserker["Berserker (T2)"] --> juggernaut["Juggernaut (T3)"]
   scout --> ranger["Ranger (T2)"] --> marksman["Marksman (T3)"]
@@ -85,24 +85,31 @@ flowchart TD
   - **Scout (T1):** `Double Shot` (3.0s CD, 2-hit bow/dagger), `Pinning Arrow` (8.0s CD, piercing + 2.5s slow), `Backflip` (7.0s CD), passive **Dexterity** (`+1 agility`, `+2 luck` per rank `1..5`).
   - **Mage (T1):** `Arcane Bolt` (2.5s CD, 340px), `Frost Ring` (9.0s CD, AoE + 2.0s slow), `Blink` (8.0s CD, 160px pass-through), passive **Mental Fortitude** (`+2 wisdom`, `+50 maxMp` per rank `1..5`).
 
+### 5.1 Job Advancement (Tier 0 -> Tier 1)
+- **Unlock:** Once a Novice reaches **Lv. 10**, talking to **Elder Rowan** in Maple Grove Town offers the `q5_job_advance` quest ("Job Advancement").
+- **Objective:** Defeat the **Slime King**, a stronger boss version of the Meadow Slime, in the new map **Slime King's Grotto** (`field_slime_grotto`). A portal in Green Meadow leads there; the boss uses the telegraph attack AI.
+- **Turn-in & choice:** Return to Elder Rowan and turn in the quest. The quest dialog shows three choices: **Become Warrior**, **Become Scout**, or **Become Mage**. The quest does not complete until a class is chosen.
+- **Result:** The character's `classNodeId` changes to the chosen Tier 1 class, class bonuses apply immediately, and the character gains `+2` unspent skill points. The world scene plays a short gold flash, glow, sparkle ring, and floating "JOB ADVANCED" text above the player.
+- **Current Tier 1 support:** Warrior, Scout, and Mage are all marked `implemented: true`. Tier 2 and Tier 3 nodes exist in `CLASS_TREE` but are not yet playable.
+
 ---
 
 ## 6. Combat System & Enemy AI (`src/core/systems/combatLogic.ts`, `enemyAi.ts`)
 - **Target Selection:** Eligible living enemies within `attackRange` and `±56px` Y-band; prioritizes nearest in front, else nearest behind within `48px` (auto-flipping).
 - **4-Phase Cycle:** `Wind-up` (`90ms` basic) -> `Active Hit Frame` -> `Recovery` (`110ms` basic) -> `Idle`/`Run`. Manual skills cancel basic wind-up/recovery; `0.25s` GCD; `120ms` input buffer; `100ms` coyote time; `Hitstun` interrupts wind-ups cleanly.
-- **Enemy FSM:** `Patrol` -> `Aggro/Chase` -> `Windup/Telegraph` -> `Attack` -> `Cooldown` -> `Hitstun` -> `Dead/Respawn`. Includes `rusher` (Meadow Slime, Bark Stump, Hollow Sentinel) and `telegraph` (Crag Boar, Ancient Moss Golem boss with jump-dodgeable Ground Slam).
+- **Enemy FSM:** `Patrol` -> `Aggro/Chase` -> `Windup/Telegraph` -> `Attack` -> `Cooldown` -> `Hitstun` -> `Dead/Respawn`. Includes `rusher` (Meadow Slime, Bark Stump, Hollow Sentinel) and `telegraph` (Crag Boar, Ancient Moss Golem boss with jump-dodgeable Ground Slam, and Slime King boss with a circular telegraph).
 
 ---
 
 ## 7. World, NPCs, Equipment & Account Bank
-- **Maps (`src/core/data/maps.ts`):** `m1_training_meadow` (Lv. 100 sandbox -> resets to Lv. 1 on entering town), `town_maple_grove` (safe zone), `field_green_meadow` (Lv 1–6), `field_mossy_cliff` (Lv 7–12 + boss), `field_shattered_hollow` (Lv 10).
+- **Maps (`src/core/data/maps.ts`):** `m1_training_meadow` (Lv. 100 sandbox -> resets to Lv. 1 on entering town), `town_maple_grove` (safe zone), `field_green_meadow` (Lv 1–6), `field_slime_grotto` (Lv 10 Job Advancement trial + Slime King boss, portal from Green Meadow), `field_mossy_cliff` (Lv 7–12 + boss), `field_shattered_hollow` (Lv 10).
 - **Maple Grove Town NPCs & Quests (`quests.ts`):**
-  - **Elder Rowan:** 4-quest Town Guide chain (`q1_meet_town` -> `q2_stock_up` -> `q3_slime_cull` -> `q4_moss_golem`).
+  - **Elder Rowan:** 4-quest Town Guide chain (`q1_meet_town` -> `q2_stock_up` -> `q3_slime_cull` -> `q4_moss_golem`), plus `q5_job_advance` (unlocks at Lv. 10 for Novices, kill the Slime King in Slime King's Grotto, then turn in to Elder Rowan and choose Warrior, Scout, or Mage).
   - **Merchant Lyra:** Consumables shop & buyback.
   - **Blacksmith Kael:** Equipment shop, buyback, and scroll upgrade forge (placeholder).
   - **Keeper Mira:** Shared **Account Bank** (`account.bankItems` <-> `char.bag`, tradable items only).
-- **Equipment & UI:** 11 core `EquipSlot`s (`weapon`, `head`, `top`, `bottoms`, `gloves`, `shoes`, `cape`, `earrings`, `necklace`, `ring1`, `ring2`; `M1_ACTIVE_EQUIP_SLOTS` currently gates 4 slots in `gameBridge.ts`). UI renders a 12-slot classic cross paper-doll (with `Offhand` as an `M2+` locked cue) and a reusable square `ItemGrid` for Bag (`X/40`) and Account Storage (`X/80`).
-- **Asset Sync Note:** Equipment sprites (`wpn_rusty_sword_64x64.png`, `eq_sweaty_headband_64x64.png`, `eq_leather_guards_64x64.png`, `eq_oak_buckler_64x64.png`) currently reside in `public/assets/items/equips/`; [equipmentVisuals.ts](file:///workspaces/aetheris/src/game/equipmentVisuals.ts) should be updated from `assets/items/...` to `assets/items/equips/...` when Phaser paper-doll rendering is wired.
+- **Equipment & UI:** 12 `EquipSlot`s (`weapon`, `offhand`, `head`, `top`, `bottoms`, `gloves`, `shoes`, `cape`, `earrings`, `necklace`, `ring1`, `ring2`), and all 12 are active in the Equipment paper-doll. `M1_ACTIVE_EQUIP_SLOTS` remains only as a legacy 4-slot constant used by tests; `gameBridge.ts` does not gate slots with it. The UI renders a 12-slot classic cross paper-doll and a reusable square `ItemGrid` for Bag (`X/40`) and Account Storage (`X/80`).
+- **Paper-doll visuals:** Equipment sprites (`wpn_rusty_sword_64x64.png`, `eq_sweaty_headband_64x64.png`, `eq_leather_guards_64x64.png`, `eq_oak_buckler_64x64.png`) live in `public/assets/items/equips/`. `equipmentVisuals.ts` points to those paths, and `WorldScene.ts` renders the hat, weapon, gloves, and offhand layers on the player rig.
 
 ---
 
@@ -116,8 +123,8 @@ flowchart TD
 | Milestone | Scope | Current Status |
 | --- | --- | --- |
 | **M0: Foundation** | `src/core/`, cloud-ready interfaces, Vitest | **Complete** |
-| **M1: First Playable** | Movement/combat FSM, keyboard+touch, HUD, 5 maps, 4 NPCs, quests | **Complete** |
-| **M2: Multi-Build & Bank** | Pixel-art sprites & parallax, 12-slot cross paper-doll, square Bag grid, Keeper Mira Account Bank, 16-node `CLASS_TREE` & Tier 1 `skills.ts` | **In Progress** (remaining: unlock all 11 slots, keystones/respec) |
-| **M3: Roster & Separated Idle** | Migrate off `Vanguard`/`Squire` shims, multi-character roster, separated Gathering vs. Combat idle math, 8h offline report modal, Skills modal | **Planned** |
+| **M1: First Playable** | Movement/combat FSM, keyboard+touch, HUD, 6 maps, 4 NPCs, quests | **Complete** |
+| **M2: Multi-Build & Bank** | Pixel-art sprites & parallax, 12-slot cross paper-doll, square Bag grid, Keeper Mira Account Bank, 16-node `CLASS_TREE`, Tier 1 `skills.ts` for Novice/Warrior/Scout/Mage, Lv.10 Job Advancement quest & Slime King trial map | **In Progress** (remaining: keystones/respec; all 12 equip slots are active) |
+| **M3: Roster & Separated Idle** | Multi-character roster, separated Gathering vs. Combat idle math, 8h offline report modal | **Planned** (roster store logic exists with no UI yet) |
 | **M4: Content & Mobile** | Phaser equipment paper-doll layers, additional classes/bosses, Capacitor Android/iOS builds, `375×667` ergonomic QA | **Planned** |
 | **M5: Polish & Balance** | VFX/audio juice, Lv 1–60 simulation audit, accessibility & release prep | **Planned** |

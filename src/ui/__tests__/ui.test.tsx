@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ACTIVE_CLASS_SKILLS } from '../../core/data/skills';
 import { GameStore } from '../../core/store/gameStore';
 import { addItemToBag, createItemInstance } from '../../core/systems/inventory';
-import { acceptQuest } from '../../core/systems/quests';
+import { acceptQuest, recordMonsterKill } from '../../core/systems/quests';
 import { computeCharacterStats, xpForNextLevel } from '../../core/systems/stats';
 import { App } from '../App';
 import type { MinimapSnapshot, UiBridge, UiSnapshot } from '../bridge/gameBridge';
@@ -55,6 +55,7 @@ function createMockBridge(
     equipSkillToHotbar: ReturnType<typeof vi.fn>;
     unequipSlot: ReturnType<typeof vi.fn>;
     sellItem: ReturnType<typeof vi.fn>;
+    dropItem: ReturnType<typeof vi.fn>;
     depositToBank: ReturnType<typeof vi.fn>;
     withdrawFromBank: ReturnType<typeof vi.fn>;
     buyItem: ReturnType<typeof vi.fn>;
@@ -78,6 +79,7 @@ function createMockBridge(
     equipSkillToHotbar: vi.fn(() => ({ ok: true })),
     unequipSlot: vi.fn(() => ({ ok: true })),
     sellItem: vi.fn(() => ({ ok: true })),
+    dropItem: vi.fn(() => ({ ok: true })),
     depositToBank: vi.fn(() => ({ ok: true })),
     withdrawFromBank: vi.fn(() => ({ ok: true })),
     buyItem: vi.fn(() => ({ ok: true })),
@@ -97,8 +99,7 @@ function createMockBridge(
       account: store.getState(),
       character: char,
       stats,
-      className: 'Vanguard',
-      jobName: 'Novice',
+      className: 'Novice',
       xpNeeded: xpForNextLevel(char.level),
       mapName: 'Training Meadow',
       hotbarSkills: [
@@ -116,6 +117,7 @@ function createMockBridge(
     equipSkillToHotbar: spies.equipSkillToHotbar,
     unequipSlot: spies.unequipSlot,
     sellItem: spies.sellItem,
+    dropItem: spies.dropItem,
     depositToBank: spies.depositToBank,
     withdrawFromBank: spies.withdrawFromBank,
     buyItem: spies.buyItem,
@@ -244,7 +246,7 @@ describe('M1 HUD & Modal Integration', () => {
     expect(spies.setInputPaused).toHaveBeenLastCalledWith(false);
   });
 
-  it('requires confirmation before selling a bag item and shows toast feedback on failure', () => {
+  it('shows toast feedback on skill failure and lets the player drop a bag item instead of selling it', () => {
     const { bridge, spies } = createMockBridge();
     spies.activateSkill.mockReturnValueOnce({
       ok: false,
@@ -257,15 +259,14 @@ describe('M1 HUD & Modal Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Cleave/i }));
     expect(screen.getByText('Not enough MP for Cleave.')).toBeTruthy();
 
-    // Open Equipment modal, inspect a bag slot, and click Sell -> shows confirmation bar
+    // Open Equipment modal, inspect a bag slot: Sell is gone, Drop destroys the item
     fireEvent.click(screen.getByRole('button', { name: 'Equipment' }));
     const capSlots = screen.getAllByRole('button', { name: /Traveler Cap/i });
     fireEvent.focus(capSlots[0]);
-    fireEvent.click(screen.getByRole('button', { name: 'Sell' }));
+    expect(screen.queryByRole('button', { name: 'Sell' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Drop' }));
+    expect(spies.dropItem).toHaveBeenCalledTimes(1);
     expect(spies.sellItem).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm Sell' }));
-    expect(spies.sellItem).toHaveBeenCalledTimes(1);
   });
 
   it('renders Minimap in .hud-top-right, unified .hud-dock in .hud-footer, and TouchControls in .hud-touch-layer when toggled', () => {
@@ -435,7 +436,7 @@ describe('M1 HUD & Modal Integration', () => {
     const dialog = screen.getByRole('dialog');
 
     expect(dialog.textContent).toContain('Lv. 1');
-    expect(dialog.textContent).toContain('Vanguard · Novice');
+    expect(dialog.textContent).toContain('Novice');
     expect(dialog.textContent).toContain('Offense');
     expect(dialog.textContent).toContain('Defense & Mobility');
     expect(dialog.textContent).toContain('Resource & CDR');
@@ -547,8 +548,8 @@ describe('M1 HUD & Modal Integration', () => {
   it('opens Skills window from HUD, defaults to Novice/Warrior job tab, shows Shield Bash offhand note, and assigns active skills without passive Assign', () => {
     const store = new GameStore();
     const char = store.getActiveCharacter();
-    char.jobTier = 1;
-    char.jobId = 'vanguard_1';
+    char.classNodeId = 'warrior';
+    char.skillRanks.cleave = 1;
     char.unspentSkillPoints = 2;
     const { bridge, spies } = createMockBridge({
       character: char,
@@ -586,8 +587,53 @@ describe('M1 HUD & Modal Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /\[3\]/i }));
     expect(spies.equipSkillToHotbar).toHaveBeenCalledWith('cleave', 2);
 
-    // Upcoming Tier 2 tab shows locked/upcoming cue instead of hiding
-    fireEvent.click(screen.getByRole('tab', { name: /Templar/i }));
-    expect(dialog.textContent).toContain('Upcoming');
+    // Only unlocked tabs for the current job are shown
+    expect(
+      screen.getAllByRole('tab').map((tab) => tab.textContent)
+    ).toEqual(['Novice', 'Warrior']);
+    expect(screen.queryByRole('tab', { name: /Templar/i })).toBeNull();
+  });
+
+  it('offers Warrior, Scout, and Mage choices when turning in the Job Advancement quest', () => {
+    const store = new GameStore();
+    const char = store.getActiveCharacter();
+    char.level = 10;
+    acceptQuest(char, 'q5_job_advance');
+    recordMonsterKill(char, 'slime_king');
+
+    const { bridge, spies } = createMockBridge({ character: char });
+    const snapshot = bridge.getSnapshot();
+    render(
+      <NpcModals
+        npcId="npc_elder_rowan"
+        bridge={bridge}
+        snapshot={snapshot}
+        onClose={() => {}}
+        onFeedback={() => {}}
+      />
+    );
+
+    const warriorBtn = screen.getByRole('button', { name: 'Become Warrior' });
+    const scoutBtn = screen.getByRole('button', { name: 'Become Scout' });
+    expect(screen.getByRole('button', { name: 'Become Mage' })).toBeTruthy();
+    expect(warriorBtn).toBeTruthy();
+    expect(scoutBtn).toBeTruthy();
+
+    fireEvent.click(scoutBtn);
+    expect(spies.turnInQuest).toHaveBeenCalledWith('q5_job_advance', 'scout');
+  });
+
+  it('hides non-Novice skill tabs for a Novice character', () => {
+    const store = new GameStore();
+    const char = store.getActiveCharacter();
+    expect(char.classNodeId).toBe('novice');
+    const { bridge } = createMockBridge({ character: char });
+    render(<App bridge={bridge} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Skills/i }));
+    expect(
+      screen.getAllByRole('tab').map((tab) => tab.textContent)
+    ).toEqual(['Novice']);
+    expect(screen.queryByRole('tab', { name: /Warrior/i })).toBeNull();
   });
 });

@@ -109,7 +109,6 @@ export function GameModals({
   onClose,
   onFeedback,
 }: ModalProps) {
-  const [pendingSellUid, setPendingSellUid] = useState<string | null>(null);
   const [pendingPotionUid, setPendingPotionUid] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [mobilePane, setMobilePane] = useState<MobileEquipPane>('equipped');
@@ -117,13 +116,12 @@ export function GameModals({
   const [lastPointerType, setLastPointerType] = useState<string>('mouse');
 
   useEffect(() => {
-    setPendingSellUid(null);
     setPendingPotionUid(null);
     setConfirmReset(false);
     setInspectedSlot(null);
   }, [tab]);
 
-  const { character: char, stats, className, jobName, xpNeeded, hotbarEntries } =
+  const { character: char, stats, className, xpNeeded, hotbarEntries } =
     snapshot;
 
   const pendingPotionItem = pendingPotionUid
@@ -139,13 +137,6 @@ export function GameModals({
       : tab === 'skills'
         ? 'Skills'
         : 'Equipment';
-
-  const pendingSellItem = pendingSellUid
-    ? char.bag.find((i) => i.uid === pendingSellUid)
-    : undefined;
-  const pendingSellDef = pendingSellItem
-    ? ITEM_DEFINITIONS[pendingSellItem.defId]
-    : undefined;
 
   const renderSlotTooltip = (slotId: PaperdollSlotId) => {
     if (inspectedSlot !== slotId) return null;
@@ -267,9 +258,7 @@ export function GameModals({
               <div class="char-header__title-row">
                 <span class="char-header__level tabular-nums">Lv. {char.level}</span>
                 <strong class="char-header__name">{char.name}</strong>
-                <span class="char-header__meta">
-                  {className} · {jobName}
-                </span>
+                <span class="char-header__meta">{className}</span>
               </div>
               <ProgressBar
                 label="XP"
@@ -478,37 +467,6 @@ export function GameModals({
             </div>
           )}
 
-          {pendingSellItem && (
-            <div class="confirm-bar" role="alert">
-              <span>
-                Sell <strong>{pendingSellDef?.name ?? pendingSellItem.defId}</strong> for{' '}
-                <strong class="text-accent tabular-nums">
-                  {pendingSellDef?.sellValue ?? 0}g
-                </strong>
-                ?
-              </span>
-              <div class="row-actions">
-                <GameButton
-                  variant="danger"
-                  size="sm"
-                  onClick={() => {
-                    const res = bridge.sellItem(pendingSellItem.uid);
-                    setPendingSellUid(null);
-                    onFeedback(
-                      res,
-                      `Sold ${pendingSellDef?.name ?? 'item'} for ${pendingSellDef?.sellValue ?? 0}g.`
-                    );
-                  }}
-                >
-                  Confirm Sell
-                </GameButton>
-                <GameButton size="sm" onClick={() => setPendingSellUid(null)}>
-                  Cancel
-                </GameButton>
-              </div>
-            </div>
-          )}
-
           <div class="equip-mobile-tabs" role="tablist" aria-label="Equipment sections">
             <GameButton
               size="sm"
@@ -595,7 +553,13 @@ export function GameModals({
                     setPendingPotionUid(item.uid);
                   }
                 }}
-                onSell={(item) => setPendingSellUid(item.uid)}
+                onDrop={(item, def) => {
+                  const res = bridge.dropItem?.(item.uid) ?? {
+                    ok: false,
+                    reason: 'Drop unavailable.',
+                  };
+                  onFeedback(res, `Dropped ${def?.name ?? item.defId}.`);
+                }}
               />
             </div>
           </div>

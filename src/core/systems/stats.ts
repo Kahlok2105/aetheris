@@ -1,4 +1,4 @@
-import { CLASS_CONFIGS, JOB_DEFINITIONS } from '../data/classes';
+import { CLASS_TREE } from '../data/classes';
 import { ITEM_DEFINITIONS } from '../data/items';
 import { computePassiveStatBonuses } from '../data/skills';
 import type {
@@ -36,34 +36,42 @@ export function getEffectiveAttributes(char: CharacterState): AttributeStats {
 }
 
 export function computeCharacterStats(char: CharacterState): CombatStats {
-  const cls = CLASS_CONFIGS[char.classId];
-  const job = JOB_DEFINITIONS[char.jobId];
+  const cls = CLASS_TREE[char.classNodeId];
+  const base = cls.baseStats;
   const attrs = getEffectiveAttributes(char);
   const passiveBonuses = computePassiveStatBonuses(char.skillRanks);
 
   const stats: CombatStats = {
-    maxHp: cls.baseHp + (char.level - 1) * 14 + attrs.vitality * 9 + passiveBonuses.maxHp,
-    maxMp: cls.baseMp + (char.level - 1) * 6 + attrs.wisdom * 6 + passiveBonuses.maxMp,
+    maxHp:
+      base.baseHp +
+      (char.level - 1) * 14 +
+      attrs.vitality * 9 +
+      passiveBonuses.maxHp,
+    maxMp:
+      base.baseMp +
+      (char.level - 1) * 6 +
+      attrs.wisdom * 6 +
+      passiveBonuses.maxMp,
     attack:
-      cls.baseAttack +
+      base.baseAttack +
       Math.floor((char.level - 1) * 1.8) +
       Math.floor(attrs.strength * 1.2 + attrs.wisdom * 0.35),
     defense:
-      cls.baseDefense +
+      base.baseDefense +
       Math.floor((char.level - 1) * 0.9) +
       Math.floor(attrs.vitality * 0.75),
-    attackSpeed: cls.attackSpeed + Math.min(0.85, attrs.agility * 0.015),
-    moveSpeed: cls.moveSpeed + Math.min(65, attrs.agility * 0.75),
-    jumpForce: cls.jumpForce,
+    attackSpeed: base.attackSpeed + Math.min(0.85, attrs.agility * 0.015),
+    moveSpeed: base.moveSpeed + Math.min(65, attrs.agility * 0.75),
+    jumpForce: base.jumpForce,
     critChance: Math.min(0.65, 0.05 + attrs.luck * 0.008),
     critMultiplier: 1.5 + Math.min(0.5, attrs.luck * 0.005),
     evasion: Math.min(0.45, 0.02 + attrs.agility * 0.005),
     cooldownReduction: Math.min(0.4, attrs.wisdom * 0.006),
-    attackRange: cls.attackRange,
+    attackRange: base.attackRange,
   };
 
-  if (job?.bonuses) {
-    applyStatBonuses(stats, job.bonuses);
+  if (cls.bonuses) {
+    applyStatBonuses(stats, cls.bonuses);
   }
 
   for (const slot of Object.keys(char.equipment) as EquipSlot[]) {

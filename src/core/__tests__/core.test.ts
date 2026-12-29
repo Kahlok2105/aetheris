@@ -19,6 +19,7 @@ import {
   buyShopItem,
   consumeHotbarPotion,
   createItemInstance,
+  dropBagItem,
   equipConsumableToHotbar,
   equipItemFromBag,
   getBagItemCountByDefId,
@@ -28,6 +29,7 @@ import {
 } from '../systems/inventory';
 import {
   acceptQuest,
+  getAvailableQuestsForNpc,
   isQuestComplete,
   recordItemPurchase,
   recordMonsterKill,
@@ -50,7 +52,7 @@ import {
 
 describe('Core RPG & Combat Systems (M0/M1)', () => {
   it('computes 5-attribute stats (Strength, Agility, Luck, Vitality, Wisdom) with bounded caps', () => {
-    const hero = createCharacter('c1', 'Aiden', 'vanguard');
+    const hero = createCharacter('c1', 'Aiden', 'novice');
     hero.attributes.wisdom = 100; // would exceed 40% without cap
     hero.attributes.luck = 200; // would exceed 65% crit without cap
 
@@ -158,7 +160,7 @@ describe('Core RPG & Combat Systems (M0/M1)', () => {
   });
 
   it('spawns new characters in tutorial meadow at Lv.100 / 9999 stats and resets to Lv.1 / 0 stats on town entry', () => {
-    const hero = createCharacter('c_tut', 'Aiden', 'vanguard');
+    const hero = createCharacter('c_tut', 'Aiden', 'novice');
     expect(hero.currentMapId).toBe('m1_training_meadow');
     expect(hero.level).toBe(100);
     expect(hero.attributes).toEqual({
@@ -189,7 +191,7 @@ describe('Core RPG & Combat Systems (M0/M1)', () => {
   });
 
   it('allocates attributes independently, enforces skill branches, and caps offline time', () => {
-    const hero = createCharacter('c1', 'Aiden', 'vanguard');
+    const hero = createCharacter('c1', 'Aiden', 'novice');
     resetFromTutorial(hero);
     hero.unspentAttrPoints = 3;
     expect(allocateAttribute(hero, 'luck', 2)).toBe(true);
@@ -201,7 +203,7 @@ describe('Core RPG & Combat Systems (M0/M1)', () => {
 
     grantCharacterXp(hero, 2500);
     expect(hero.level).toBeGreaterThanOrEqual(10);
-    expect(advanceJob(hero, 'vanguard_1')).toBe(true);
+    expect(advanceJob(hero, 'warrior')).toBe(true);
 
     const startMs = 1_000_000;
     const account = createInitialAccount(startMs);
@@ -238,6 +240,14 @@ describe('Core RPG & Combat Systems (M0/M1)', () => {
     const goldEarned = sellBagItem(account, hero, potStack.uid, 1);
     expect(goldEarned).toBe(7);
     expect(getBagItemCountByDefId(hero, 'con_hp_potion_s')).toBe(0);
+
+    // Dropping destroys the item and gives no gold
+    const goldBeforeDrop = account.gold;
+    const droppable = createItemInstance('eq_leather_cap');
+    addItemToBag(hero, droppable);
+    expect(dropBagItem(hero, droppable.uid).ok).toBe(true);
+    expect(hero.bag.some((i) => i.uid === droppable.uid)).toBe(false);
+    expect(account.gold).toBe(goldBeforeDrop);
   });
 
   it('progresses through the Town Guide quest chain and verifies Shattered Hollow Lv.10 map', () => {
@@ -265,6 +275,62 @@ describe('Core RPG & Combat Systems (M0/M1)', () => {
     expect(hollow).toBeDefined();
     expect(hollow.recommendedLevel).toBe(10);
     expect(hollow.spawns.every((s) => s.monsterId === 'hollow_sentinel')).toBe(true);
+  });
+
+  it('offers the Lv.10 Job Advancement quest, lets the player choose their class on turn-in, and wires the Slime King map', () => {
+    const account = createInitialAccount(3500);
+    const hero = account.characters[0];
+    resetFromTutorial(hero);
+
+    hero.level = 9;
+    expect(
+      getAvailableQuestsForNpc(hero, 'npc_elder_rowan').some(
+        (q) => q.id === 'q5_job_advance'
+      )
+    ).toBe(false);
+
+    hero.level = 10;
+    expect(
+      getAvailableQuestsForNpc(hero, 'npc_elder_rowan').some(
+        (q) => q.id === 'q5_job_advance'
+      )
+    ).toBe(true);
+
+    expect(acceptQuest(hero, 'q5_job_advance').ok).toBe(true);
+    expect(hero.classNodeId).toBe('novice');
+    expect(isQuestComplete(hero, 'q5_job_advance')).toBe(false);
+
+    recordMonsterKill(hero, 'slime_king');
+    expect(isQuestComplete(hero, 'q5_job_advance')).toBe(true);
+
+    const spBefore = hero.unspentSkillPoints;
+    // No class chosen yet: the quest must not advance the Novice.
+    expect(turnInQuest(account, hero, 'q5_job_advance').ok).toBe(false);
+    expect(hero.classNodeId).toBe('novice');
+    expect(isQuestComplete(hero, 'q5_job_advance')).toBe(true);
+
+    expect(turnInQuest(account, hero, 'q5_job_advance', 'scout').ok).toBe(true);
+    expect(hero.classNodeId).toBe('scout');
+    expect(hero.unspentSkillPoints).toBe(spBefore + 2);
+    expect(
+      getAvailableQuestsForNpc(hero, 'npc_elder_rowan').some(
+        (q) => q.id === 'q5_job_advance'
+      )
+    ).toBe(false);
+
+    const grotto = MAP_DEFINITIONS.field_slime_grotto;
+    expect(grotto).toBeDefined();
+    expect(grotto.recommendedLevel).toBe(10);
+    expect(grotto.spawns.some((s) => s.monsterId === 'slime_king')).toBe(true);
+    expect(MONSTER_DEFINITIONS.slime_king.isBoss).toBe(true);
+    expect(MONSTER_DEFINITIONS.slime_king.maxHp).toBeGreaterThan(
+      MONSTER_DEFINITIONS.meadow_slime.maxHp
+    );
+    expect(
+      MAP_DEFINITIONS.field_green_meadow.portals.some(
+        (p) => p.targetMapId === 'field_slime_grotto'
+      )
+    ).toBe(true);
   });
 
   it('registers Sweaty Headband, Rusty Sword, and Leather Guards with visualKeys, equip/unequip, shop buy/sell, and drops', () => {

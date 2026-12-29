@@ -1,10 +1,10 @@
-import { CLASS_CONFIGS } from '../data/classes';
+import { CLASS_TREE, getClassPath } from '../data/classes';
 import { getSkillById } from '../data/skills';
 import {
   ALL_EQUIP_SLOTS,
   type AccountState,
   type CharacterState,
-  type ClassId,
+  type ClassNodeId,
   type EquipSlot,
   type HotbarEntry,
   type IdleActivityType,
@@ -15,33 +15,35 @@ import { simulateOfflineProgress } from '../systems/idleSimulator';
 import { createItemInstance } from '../systems/inventory';
 import { computeCharacterStats } from '../systems/stats';
 
-export const SAVE_SCHEMA_VERSION = 2;
+export const SAVE_SCHEMA_VERSION = 3;
 export const DEFAULT_OFFLINE_CAP_SECONDS = 8 * 3600; // 8 hours
 
 export function createCharacter(
   id: string,
   name: string,
-  classId: ClassId
+  classNodeId: ClassNodeId = 'novice'
 ): CharacterState {
-  const starterWeaponMap: Record<ClassId, string> = {
-    vanguard: 'wpn_iron_broadsword',
-    marksman: 'wpn_oak_longbow',
-    arcanist: 'wpn_ash_staff',
+  const branchNode = getClassPath(classNodeId)[1] ?? 'novice';
+
+  const starterWeaponMap: Record<string, string> = {
+    novice: 'wpn_iron_broadsword',
+    warrior: 'wpn_iron_broadsword',
+    scout: 'wpn_oak_longbow',
+    mage: 'wpn_ash_staff',
   };
 
-  // M1 starts with 2 manually activated skills + tutorial World Ender skill
-  const starterSkillsMap: Record<ClassId, Record<string, number>> = {
-    vanguard: { cleave: 1, quick_step: 1, tutorial_world_ender: 1 },
-    marksman: { double_shot: 1, backflip: 1, tutorial_world_ender: 1 },
-    arcanist: { arcane_bolt: 1, blink: 1, tutorial_world_ender: 1 },
+  // Starts with 2 manually activated skills + tutorial World Ender skill
+  const starterSkillsMap: Record<string, Record<string, number>> = {
+    novice: { power_strike: 1, quick_step: 1, tutorial_world_ender: 1 },
+    warrior: { cleave: 1, quick_step: 1, tutorial_world_ender: 1 },
+    scout: { double_shot: 1, backflip: 1, tutorial_world_ender: 1 },
+    mage: { arcane_bolt: 1, blink: 1, tutorial_world_ender: 1 },
   };
 
   const char: CharacterState = {
     id,
     name,
-    classId,
-    jobId: `${classId}_0`,
-    jobTier: 0,
+    classNodeId,
     level: 100,
     xp: 0,
     hp: 100,
@@ -55,9 +57,9 @@ export function createCharacter(
       vitality: 9999,
       wisdom: 9999,
     },
-    skillRanks: { ...starterSkillsMap[classId] },
+    skillRanks: { ...starterSkillsMap[branchNode] },
     equipment: {
-      weapon: createItemInstance(starterWeaponMap[classId]),
+      weapon: createItemInstance(starterWeaponMap[branchNode]),
       top: createItemInstance('eq_linen_tunic'),
     },
     bag: [
@@ -78,7 +80,7 @@ export function createCharacter(
  * M1 Scope: 1 provisional melee character on 1 side-scrolling map.
  */
 export function createInitialAccount(nowMs: number = Date.now()): AccountState {
-  const hero1 = createCharacter('char_1', 'Aiden', 'vanguard');
+  const hero1 = createCharacter('char_1', 'Aiden', 'novice');
 
   return {
     version: SAVE_SCHEMA_VERSION,
@@ -95,28 +97,8 @@ export function createInitialAccount(nowMs: number = Date.now()): AccountState {
   };
 }
 
-// Read-only save migration map for legacy M1 skill IDs (never exported as a registry)
-const LEGACY_SKILL_ID_MAP: Record<string, string> = {
-  vg_cleave: 'cleave',
-  vg_dash: 'quick_step',
-  vg_ground_slam: 'shield_bash',
-  vg_branch_iron: 'tenacity',
-  vg_branch_frenzy: 'tenacity',
-  mk_piercing_shot: 'pinning_arrow',
-  mk_backstep: 'backflip',
-  mk_arrow_rain: 'double_shot',
-  mk_branch_hawk: 'dexterity',
-  mk_branch_gale: 'dexterity',
-  ar_arcane_bolt: 'arcane_bolt',
-  ar_blink: 'blink',
-  ar_nova: 'frost_ring',
-  ar_branch_ember: 'mental_fortitude',
-  ar_branch_ward: 'mental_fortitude',
-};
-
 function normalizeSkillId(rawId: string): string | null {
-  const mapped = LEGACY_SKILL_ID_MAP[rawId] ?? rawId;
-  return getSkillById(mapped) ? mapped : null;
+  return getSkillById(rawId) ? rawId : null;
 }
 
 export function serializeAccount(account: AccountState): string {
@@ -139,6 +121,7 @@ export function deserializeAccount(raw: string): AccountState | null {
     // drop unknown slot keys, migrate legacy skill IDs, and default missing containers.
     for (const ch of parsed.characters) {
       if (!ch || typeof ch !== 'object') return null;
+      if (!ch.classNodeId || !CLASS_TREE[ch.classNodeId]) return null;
       const normalized: Partial<Record<EquipSlot, ItemInstance>> = {};
       const rawEquipment = ch.equipment;
       if (rawEquipment && typeof rawEquipment === 'object') {
@@ -226,11 +209,18 @@ export class GameStore {
     return true;
   }
 
-  createNewCharacter(name: string, classId: ClassId): CharacterState | null {
+  createNewCharacter(
+    name: string,
+    classNodeId: ClassNodeId = 'novice'
+  ): CharacterState | null {
     if (this.state.characters.length >= this.state.maxRosterSlots) return null;
-    if (!CLASS_CONFIGS[classId]) return null;
+    if (!CLASS_TREE[classNodeId]) return null;
     const id = `char_${Date.now().toString(36)}`;
-    const char = createCharacter(id, name.trim() || CLASS_CONFIGS[classId].name, classId);
+    const char = createCharacter(
+      id,
+      name.trim() || CLASS_TREE[classNodeId].name,
+      classNodeId
+    );
     this.state.characters.push(char);
     this.notify();
     return char;

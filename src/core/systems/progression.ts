@@ -1,10 +1,6 @@
-import { CLASS_TREE, JOB_DEFINITIONS } from '../data/classes';
-import { classIdToNodeId, getSkillById } from '../data/skills';
-import type {
-  AttributeStats,
-  CharacterState,
-  JobDefinition,
-} from '../models/types';
+import { CLASS_TREE, type ClassTreeNode } from '../data/classes';
+import { getSkillById } from '../data/skills';
+import type { AttributeStats, CharacterState } from '../models/types';
 import { computeCharacterStats, xpForNextLevel } from './stats';
 
 export function grantCharacterXp(
@@ -52,12 +48,15 @@ export function canAllocateSkill(
 ): { ok: boolean; reason?: string } {
   const skill = getSkillById(skillId);
   if (!skill) return { ok: false, reason: 'Unknown skill' };
-  const charNodeId = classIdToNodeId(char.classId);
-  if (skill.classNodeId !== 'novice' && skill.classNodeId !== charNodeId) {
+  if (
+    skill.classNodeId !== 'novice' &&
+    skill.classNodeId !== char.classNodeId
+  ) {
     return { ok: false, reason: 'Wrong class' };
   }
+  const charTier = CLASS_TREE[char.classNodeId].tier;
   const requiredTier = CLASS_TREE[skill.classNodeId].tier;
-  if (char.jobTier < requiredTier) {
+  if (charTier < requiredTier) {
     return { ok: false, reason: `Requires Job Tier ${requiredTier}` };
   }
   if (char.unspentSkillPoints < 1) {
@@ -100,21 +99,19 @@ export function allocateSkillPoint(
 
 export function getAvailableJobAdvancements(
   char: CharacterState
-): JobDefinition[] {
-  return Object.values(JOB_DEFINITIONS).filter(
-    (job) =>
-      job.classId === char.classId &&
-      job.parentJobId === char.jobId &&
-      char.level >= job.requiredLevel
+): ClassTreeNode[] {
+  return Object.values(CLASS_TREE).filter(
+    (node) =>
+      node.parentId === char.classNodeId &&
+      char.level >= node.requiredLevel
   );
 }
 
-export function advanceJob(char: CharacterState, targetJobId: string): boolean {
+export function advanceJob(char: CharacterState, targetNodeId: string): boolean {
   const available = getAvailableJobAdvancements(char);
-  const match = available.find((j) => j.id === targetJobId);
+  const match = available.find((node) => node.id === targetNodeId);
   if (!match) return false;
-  char.jobId = match.id;
-  char.jobTier = match.tier;
+  char.classNodeId = match.id;
   char.unspentSkillPoints += 2;
   const stats = computeCharacterStats(char);
   char.hp = stats.maxHp;
@@ -125,8 +122,7 @@ export function advanceJob(char: CharacterState, targetJobId: string): boolean {
 export function resetFromTutorial(char: CharacterState): void {
   char.level = 1;
   char.xp = 0;
-  char.jobId = `${char.classId}_0`;
-  char.jobTier = 0;
+  char.classNodeId = 'novice';
   char.unspentAttrPoints = 0;
   char.unspentSkillPoints = 0;
   char.attributes = {

@@ -1,4 +1,4 @@
-import { CLASS_CONFIGS, JOB_DEFINITIONS } from '../../core/data/classes';
+import { CLASS_TREE } from '../../core/data/classes';
 import { ITEM_DEFINITIONS } from '../../core/data/items';
 import { MAP_DEFINITIONS } from '../../core/data/maps';
 import { getActiveSkillById } from '../../core/data/skills';
@@ -7,6 +7,7 @@ import {
   type ActionResult,
   type AttributeStats,
   type CharacterState,
+  type ClassNodeId,
   type CombatStats,
   type EquipSlot,
   type ItemDefinition,
@@ -22,6 +23,7 @@ import {
   consumeHotbarPotion,
   ensureCharacterHotbar,
   equipConsumableToHotbar,
+  dropBagItem,
   equipItemFromBag,
   equipSkillToHotbar,
   getBagItemCountByDefId,
@@ -68,7 +70,6 @@ export interface UiSnapshot {
   character: CharacterState;
   stats: CombatStats;
   className: string;
-  jobName: string;
   xpNeeded: number;
   mapName: string;
   hotbarSkills: SkillDefinition[];
@@ -87,11 +88,12 @@ export interface UiBridge {
   equipSkillToHotbar?(skillId: string, slotIndex: number): ActionResult;
   unequipSlot(slot: EquipSlot): ActionResult;
   sellItem(uid: string, quantity?: number): ActionResult;
+  dropItem?(uid: string): ActionResult;
   depositToBank?(uid: string): ActionResult;
   withdrawFromBank?(uid: string): ActionResult;
   buyItem?(defId: string, quantity?: number): ActionResult;
   acceptQuest?(questId: string): ActionResult;
-  turnInQuest?(questId: string): ActionResult;
+  turnInQuest?(questId: string, targetClassNodeId?: ClassNodeId): ActionResult;
   onNpcInteract?(handler: (npcId: string) => void): () => void;
   allocateAttribute(stat: keyof AttributeStats, amount?: number): ActionResult;
   allocateSkillPoint?(skillId: string): ActionResult;
@@ -156,8 +158,7 @@ export function createGameBridge(
       const account = store.getState();
       const character = store.getActiveCharacter();
       const stats = computeCharacterStats(character);
-      const job = JOB_DEFINITIONS[character.jobId];
-      const classConfig = CLASS_CONFIGS[character.classId];
+      const classNode = CLASS_TREE[character.classNodeId];
       const xpNeeded = xpForNextLevel(character.level);
       const worldScene = phaserHandle.getWorldScene();
       const mapName =
@@ -174,8 +175,7 @@ export function createGameBridge(
         account,
         character,
         stats,
-        className: classConfig?.name ?? character.classId,
-        jobName: job?.name ?? character.jobId,
+        className: classNode.name,
         xpNeeded,
         mapName,
         hotbarSkills,
@@ -308,6 +308,13 @@ export function createGameBridge(
       return { ok: true };
     },
 
+    dropItem(uid: string): ActionResult {
+      const char = store.getActiveCharacter();
+      const res = dropBagItem(char, uid);
+      if (res.ok) store.notify();
+      return res;
+    },
+
     depositToBank(uid: string): ActionResult {
       const account = store.getState();
       const char = store.getActiveCharacter();
@@ -342,10 +349,10 @@ export function createGameBridge(
       return res;
     },
 
-    turnInQuest(questId: string): ActionResult {
+    turnInQuest(questId: string, targetClassNodeId?: ClassNodeId): ActionResult {
       const account = store.getState();
       const char = store.getActiveCharacter();
-      const res = turnInQuest(account, char, questId);
+      const res = turnInQuest(account, char, questId, targetClassNodeId);
       if (res.ok) store.notify();
       return res;
     },

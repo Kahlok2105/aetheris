@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'preact/hooks';
 import {
   CLASS_TREE,
+  getClassPath,
   type ClassNodeId,
   type ClassTreeNode,
 } from '../../core/data/classes';
 import {
   getActiveSkillsForNode,
   getPassivesForNode,
-  classIdToNodeId,
   type ClassSkillDef,
   type PassiveSkillDef,
 } from '../../core/data/skills';
@@ -43,15 +43,20 @@ const JOB_TAB_ORDER: ClassNodeId[] = [
 ];
 
 function getDefaultJobTab(snapshot: UiSnapshot): ClassNodeId {
-  const char = snapshot.character;
-  if (char.jobTier >= 1) {
-    return classIdToNodeId(char.classId);
-  }
-  return 'novice';
+  return snapshot.character.classNodeId;
+}
+
+function isTabUnlockedForCharacter(
+  nodeId: ClassNodeId,
+  snapshot: UiSnapshot
+): boolean {
+  const node = CLASS_TREE[nodeId];
+  if (!node.implemented) return false;
+  return getClassPath(snapshot.character.classNodeId).includes(nodeId);
 }
 
 export function SkillsModal({ bridge, snapshot, onFeedback }: SkillsModalProps) {
-  const { character: char, stats, className, jobName, hotbarEntries } = snapshot;
+  const { character: char, stats, className, hotbarEntries } = snapshot;
   const [selectedJob, setSelectedJob] = useState<ClassNodeId>(() =>
     getDefaultJobTab(snapshot)
   );
@@ -59,14 +64,21 @@ export function SkillsModal({ bridge, snapshot, onFeedback }: SkillsModalProps) 
     null
   );
 
+  const visibleJobTabs = JOB_TAB_ORDER.filter((nodeId) =>
+    isTabUnlockedForCharacter(nodeId, snapshot)
+  );
+
   useEffect(() => {
     setSelectedJob(getDefaultJobTab(snapshot));
     setPendingAssignSkillId(null);
-  }, [char.id]);
+  }, [char.id, char.classNodeId]);
 
-  const activeNode: ClassTreeNode = CLASS_TREE[selectedJob];
-  const activeSkills: ClassSkillDef[] = getActiveSkillsForNode(selectedJob);
-  const passiveSkills: PassiveSkillDef[] = getPassivesForNode(selectedJob);
+  const effectiveJob: ClassNodeId = visibleJobTabs.includes(selectedJob)
+    ? selectedJob
+    : getDefaultJobTab(snapshot);
+  const activeNode: ClassTreeNode = CLASS_TREE[effectiveJob];
+  const activeSkills: ClassSkillDef[] = getActiveSkillsForNode(effectiveJob);
+  const passiveSkills: PassiveSkillDef[] = getPassivesForNode(effectiveJob);
 
   // Offhand shield is not yet an active EquipSlot in M1/M2 core, so check if any
   // equipped item carries a shield visual/slot (always false until M2+ offhand unlocks).
@@ -91,11 +103,9 @@ export function SkillsModal({ bridge, snapshot, onFeedback }: SkillsModalProps) 
     <div class="skills-modal">
       <div class="skills-header">
         <div class="skills-header__left">
-          <strong>
-            {className} · {jobName}
-          </strong>
+          <strong>{className}</strong>
           <span class="text-muted text-small tabular-nums">
-            Tier {char.jobTier} · CDR {(stats.cooldownReduction * 100).toFixed(1)}%
+            Tier {activeNode.tier} · CDR {(stats.cooldownReduction * 100).toFixed(1)}%
           </span>
         </div>
         <span class="skills-sp-pill tabular-nums">
@@ -104,10 +114,9 @@ export function SkillsModal({ bridge, snapshot, onFeedback }: SkillsModalProps) 
       </div>
 
       <div class="skills-job-tabs" role="tablist" aria-label="Class job tree">
-        {JOB_TAB_ORDER.map((nodeId) => {
+        {visibleJobTabs.map((nodeId) => {
           const node = CLASS_TREE[nodeId];
-          const isSelected = selectedJob === nodeId;
-          const isLocked = !node.implemented;
+          const isSelected = effectiveJob === nodeId;
           return (
             <button
               key={nodeId}
@@ -116,16 +125,13 @@ export function SkillsModal({ bridge, snapshot, onFeedback }: SkillsModalProps) 
               aria-selected={isSelected}
               class={`skills-job-tab${
                 isSelected ? ' skills-job-tab--active' : ''
-              }${isLocked ? ' skills-job-tab--upcoming' : ''}`}
+              }`}
               onClick={() => {
                 setSelectedJob(nodeId);
                 setPendingAssignSkillId(null);
               }}
             >
               <span>{node.name}</span>
-              <span class="skills-job-tab__tier tabular-nums">
-                {isLocked ? `T${node.tier} · Soon` : `T${node.tier}`}
-              </span>
             </button>
           );
         })}
@@ -133,18 +139,7 @@ export function SkillsModal({ bridge, snapshot, onFeedback }: SkillsModalProps) 
 
       <div class="card skills-node-summary">
         <div class="row-between">
-          <strong>
-            {activeNode.name} (Tier {activeNode.tier})
-          </strong>
-          <span
-            class={`tag ${
-              activeNode.implemented ? 'tag-tradable' : 'tag-active'
-            }`}
-          >
-            {activeNode.implemented
-              ? 'Implemented'
-              : `Upcoming · Requires Tier ${activeNode.tier}`}
-          </span>
+          <strong>{activeNode.name}</strong>
         </div>
         <div class="text-muted text-small">
           Primary: {activeNode.primaryStats.join(', ')} · Weapons:{' '}
@@ -208,8 +203,7 @@ export function SkillsModal({ bridge, snapshot, onFeedback }: SkillsModalProps) 
         {activeSkills.length === 0 && passiveSkills.length === 0 && (
           <div class="card">
             <span class="dialog-empty">
-              {activeNode.name} skills unlock in a future milestone (Tier{' '}
-              {activeNode.tier}).
+              No skills available for {activeNode.name} yet.
             </span>
           </div>
         )}

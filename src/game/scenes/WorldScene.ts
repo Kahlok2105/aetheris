@@ -1,10 +1,10 @@
 import Phaser from 'phaser';
-import { CLASS_CONFIGS } from '../../core/data/classes';
+import { CLASS_TREE } from '../../core/data/classes';
 import { ITEM_DEFINITIONS } from '../../core/data/items';
 import {
   ACTIVE_CLASS_SKILLS,
   getActiveSkillById,
-  getSkillsForClassId,
+  getSkillsForClassNode,
 } from '../../core/data/skills';
 import {
   MAP_DEFINITIONS,
@@ -111,6 +111,7 @@ export class WorldScene extends Phaser.Scene {
   private mpRegenTimer = 0;
   private portalCooldown = 0;
   private lastCharacterId = '';
+  private lastClassNodeId = '';
 
   constructor() {
     super({ key: 'WorldScene' });
@@ -150,17 +151,23 @@ export class WorldScene extends Phaser.Scene {
 
     const active = this.store.getActiveCharacter();
     this.lastCharacterId = active.id;
+    this.lastClassNodeId = active.classNodeId;
     this.loadMap(active.currentMapId);
 
     this.store.subscribe(() => {
       const curr = this.store.getActiveCharacter();
       if (curr.id !== this.lastCharacterId) {
         this.lastCharacterId = curr.id;
+        this.lastClassNodeId = curr.classNodeId;
         this.combatFsm = new CombatStateMachine();
         this.loadMap(curr.currentMapId);
       } else if (this.player) {
         this.syncEquipmentVisuals();
         this.refreshNpcMarkers();
+        if (curr.classNodeId !== this.lastClassNodeId) {
+          this.lastClassNodeId = curr.classNodeId;
+          this.playJobAdvanceSparkle(curr.classNodeId);
+        }
       }
     });
   }
@@ -494,8 +501,6 @@ export class WorldScene extends Phaser.Scene {
     // Player (Container-based paper-doll rig with preserved 28x42 Arcade physics body)
     const startX = spawnX ?? map.defaultSpawn.x;
     const startY = spawnY ?? map.defaultSpawn.y;
-    void CLASS_CONFIGS[active.classId];
-
     this.player = this.add.container(startX, startY);
     this.player.setDepth(10);
     this.physics.add.existing(this.player);
@@ -951,7 +956,7 @@ export class WorldScene extends Phaser.Scene {
 
   public getHotbarSkills(): SkillDefinition[] {
     const char = this.store.getActiveCharacter();
-    const classSkills: SkillDefinition[] = getSkillsForClassId(char.classId)
+    const classSkills: SkillDefinition[] = getSkillsForClassNode(char.classNodeId)
       .filter(
         (s): s is NonNullable<ReturnType<typeof getActiveSkillById>> =>
           s.kind !== 'passive' && (char.skillRanks[s.id] ?? 0) > 0
@@ -1412,6 +1417,45 @@ export class WorldScene extends Phaser.Scene {
       );
     }
     this.store.notify();
+  }
+
+  private playJobAdvanceSparkle(nodeId: keyof typeof CLASS_TREE): void {
+    if (!this.player || !this.scene.isActive()) return;
+    const node = CLASS_TREE[nodeId];
+    const x = this.player.x;
+    const y = this.player.y;
+
+    this.cameras.main.flash(300, 253, 224, 71);
+
+    const glow = this.add.circle(x, y - 10, 20, 0xfef08a, 0.75).setDepth(25);
+    this.tweens.add({
+      targets: glow,
+      scale: 5,
+      alpha: 0,
+      duration: 550,
+      ease: 'Cubic.easeOut',
+      onComplete: () => glow.destroy(),
+    });
+
+    for (let i = 0; i < 12; i++) {
+      const angle = (Math.PI * 2 * i) / 12;
+      const dist = 46 + (i % 3) * 12;
+      const spark = this.add
+        .circle(x, y - 10, 3.5, i % 2 === 0 ? 0xfde047 : 0xffffff, 1)
+        .setDepth(26);
+      this.tweens.add({
+        targets: spark,
+        x: x + Math.cos(angle) * dist,
+        y: y - 10 + Math.sin(angle) * dist,
+        alpha: 0,
+        scale: 0.4,
+        duration: 620,
+        ease: 'Cubic.easeOut',
+        onComplete: () => spark.destroy(),
+      });
+    }
+
+    this.spawnFloatingText(x, y - 62, `JOB ADVANCED: ${node.name}!`, '#fde047');
   }
 
   private spawnFloatingText(

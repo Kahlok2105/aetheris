@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { ITEM_DEFINITIONS } from '../../core/data/items';
 import type { ActionResult } from '../../core/models/types';
 import { getItemQuantity } from '../../core/systems/inventory';
+import { getAvailableJobAdvancements } from '../../core/systems/progression';
 import {
   getActiveQuests,
   getAvailableQuestsForNpc,
@@ -87,6 +88,7 @@ export function NpcModals({
   const availableQuests = getAvailableQuestsForNpc(char, 'npc_elder_rowan');
   const turnInQuests = getTurnInQuestsForNpc(char, 'npc_elder_rowan');
   const activeQuests = getActiveQuests(char);
+  const jobAdvancementOptions = getAvailableJobAdvancements(char);
 
   const buyItem = (defId: string, name: string, price: number) => {
     const res = bridge.buyItem?.(defId, 1) ?? {
@@ -394,22 +396,46 @@ export function NpcModals({
                   Reward: {q.rewards.xp} XP, {q.rewards.gold}g
                 </div>
               </div>
-              <GameButton
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  const res = bridge.turnInQuest?.(q.id) ?? {
-                    ok: false,
-                    reason: 'Quest system unavailable',
-                  };
-                  onFeedback(
-                    res,
-                    `Completed "${q.title}"! (+${q.rewards.xp} XP, +${q.rewards.gold}g)`
-                  );
-                }}
-              >
-                Turn In
-              </GameButton>
+              {q.advanceJobOnTurnIn ? (
+                <div class="row-actions">
+                  {jobAdvancementOptions.map((node) => (
+                    <GameButton
+                      key={node.id}
+                      variant="primary"
+                      size="sm"
+                      onClick={() => {
+                        const res = bridge.turnInQuest?.(q.id, node.id) ?? {
+                          ok: false,
+                          reason: 'Quest system unavailable',
+                        };
+                        onFeedback(
+                          res,
+                          `Completed "${q.title}"! You are now ${node.name}. (+${q.rewards.xp} XP, +${q.rewards.gold}g)`
+                        );
+                      }}
+                    >
+                      Become {node.name}
+                    </GameButton>
+                  ))}
+                </div>
+              ) : (
+                <GameButton
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    const res = bridge.turnInQuest?.(q.id) ?? {
+                      ok: false,
+                      reason: 'Quest system unavailable',
+                    };
+                    onFeedback(
+                      res,
+                      `Completed "${q.title}"! (+${q.rewards.xp} XP, +${q.rewards.gold}g)`
+                    );
+                  }}
+                >
+                  Turn In
+                </GameButton>
+              )}
             </div>
           ))}
 
@@ -476,7 +502,9 @@ export function NpcModals({
                 </div>
                 <p class="dialog-row__desc">
                   You have completed Elder Rowan&apos;s starter quest chain.
-                  Explore Shattered Hollow beyond Mossy Cliff!
+                  {char.level < 10
+                    ? ' Return to Elder Rowan at Lv. 10 to start your Job Advancement.'
+                    : ' Explore Shattered Hollow beyond Mossy Cliff!'}
                 </p>
               </div>
             )}

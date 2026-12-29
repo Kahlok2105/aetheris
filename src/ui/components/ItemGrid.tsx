@@ -17,7 +17,7 @@ interface ItemGridProps {
   equippedBySlot?: Partial<Record<EquipSlot, ItemInstance>>;
   emptyText?: string;
   onEquip?: (item: ItemInstance, def: ItemDefinition) => void;
-  onSell?: (item: ItemInstance) => void;
+  onDrop?: (item: ItemInstance, def: ItemDefinition | undefined) => void;
   onDeposit?: (item: ItemInstance, def: ItemDefinition | undefined) => void;
   onWithdraw?: (item: ItemInstance, def: ItemDefinition | undefined) => void;
 }
@@ -112,7 +112,7 @@ export function ItemGrid({
   equippedBySlot,
   emptyText = 'Empty',
   onEquip,
-  onSell,
+  onDrop,
   onDeposit,
   onWithdraw,
 }: ItemGridProps) {
@@ -124,6 +124,23 @@ export function ItemGrid({
   } | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
   const slotRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const pointerRef = useRef<{ x: number; y: number } | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
+  const cancelClose = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const scheduleClose = (uid: string) => {
+    cancelClose();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setActiveUid((curr) => (curr === uid ? null : curr));
+    }, 180);
+  };
 
   const updateTooltipPosition = () => {
     if (!activeUid) return;
@@ -131,25 +148,32 @@ export function ItemGrid({
     const tooltip = tooltipRef.current;
     if (!trigger || !tooltip) return;
 
-    const triggerRect = trigger.getBoundingClientRect();
     const tooltipRect = tooltip.getBoundingClientRect();
+    const triggerRect = trigger.getBoundingClientRect();
     const margin = 8;
-    const gap = 6;
+    const offset = 10;
+    const pointer = pointerRef.current;
+    // Anchor the tooltip next to the cursor so there is no gap to cross
+    // when moving from the item slot into the tooltip actions.
+    const anchorX = pointer
+      ? pointer.x
+      : triggerRect.left + triggerRect.width / 2;
+    const anchorY = pointer ? pointer.y : triggerRect.bottom;
     const viewportW = window.innerWidth;
     const viewportH = window.innerHeight;
     const tipW = tooltipRect.width;
     const tipH = tooltipRect.height;
 
-    const spaceBelow = viewportH - triggerRect.bottom - gap - margin;
-    const spaceAbove = triggerRect.top - gap - margin;
-    let top = triggerRect.bottom + gap;
-    if (spaceBelow < tipH && spaceAbove > spaceBelow) {
-      top = triggerRect.top - gap - tipH;
+    let left = anchorX + offset;
+    let top = anchorY + offset;
+    if (left + tipW > viewportW - margin) {
+      left = anchorX - offset - tipW;
     }
-    top = Math.max(margin, Math.min(top, viewportH - margin - tipH));
-
-    let left = triggerRect.left + triggerRect.width / 2 - tipW / 2;
+    if (top + tipH > viewportH - margin) {
+      top = anchorY - offset - tipH;
+    }
     left = Math.max(margin, Math.min(left, viewportW - margin - tipW));
+    top = Math.max(margin, Math.min(top, viewportH - margin - tipH));
 
     setTooltipPos({ top, left });
   };
@@ -168,6 +192,12 @@ export function ItemGrid({
       window.removeEventListener('scroll', handleReflow, true);
     };
   }, [activeUid]);
+
+  useLayoutEffect(() => {
+    return () => {
+      cancelClose();
+    };
+  }, []);
 
   if (items.length === 0) {
     return <span class="dialog-empty">{emptyText}</span>;
@@ -225,10 +255,20 @@ export function ItemGrid({
             key={item.uid}
             role="listitem"
             class={`item-slot-wrap${isActive ? ' item-slot-wrap--active' : ''}`}
-            onMouseEnter={() => setActiveUid(item.uid)}
-            onMouseLeave={() =>
-              setActiveUid((curr) => (curr === item.uid ? null : curr))
-            }
+            onMouseEnter={(e) => {
+              cancelClose();
+              pointerRef.current = { x: e.clientX, y: e.clientY };
+              setActiveUid(item.uid);
+            }}
+            onMouseMove={(e) => {
+              if (lastPointerType !== 'touch') {
+                pointerRef.current = { x: e.clientX, y: e.clientY };
+              }
+            }}
+            onMouseLeave={() => {
+              if (lastPointerType === 'touch') return;
+              scheduleClose(item.uid);
+            }}
           >
             <button
               ref={(el) => {
@@ -299,11 +339,6 @@ export function ItemGrid({
                   >
                     {item.tradable ? 'Tradable' : 'Untradable'}
                   </span>
-                  {mode === 'equipment' && def?.sellValue !== undefined && (
-                    <span class="text-muted text-small tabular-nums">
-                      Sell: {def.sellValue}g
-                    </span>
-                  )}
                 </div>
 
                 {bonusText && (
@@ -350,11 +385,11 @@ export function ItemGrid({
                         variant="danger"
                         size="sm"
                         onClick={() => {
-                          onSell?.(item);
+                          onDrop?.(item, def);
                           setActiveUid(null);
                         }}
                       >
-                        Sell
+                        Drop
                       </GameButton>
                     </>
                   )}

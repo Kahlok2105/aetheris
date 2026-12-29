@@ -3,11 +3,16 @@ import type {
   AccountState,
   ActionResult,
   CharacterState,
+  ClassNodeId,
   QuestDefinition,
   QuestObjectiveType,
 } from '../models/types';
 import { addItemToBag, createItemInstance } from './inventory';
-import { grantCharacterXp } from './progression';
+import {
+  advanceJob,
+  getAvailableJobAdvancements,
+  grantCharacterXp,
+} from './progression';
 
 function ensureQuestProgress(char: CharacterState) {
   if (!char.questProgress) {
@@ -20,11 +25,18 @@ export function isQuestPrerequisitesMet(
   char: CharacterState,
   questId: string
 ): boolean {
-  const progress = ensureQuestProgress(char);
-  const idx = QUEST_CHAIN_ORDER.indexOf(questId);
-  if (idx <= 0) return true;
-  const prevId = QUEST_CHAIN_ORDER[idx - 1];
-  return progress[prevId]?.status === 'completed';
+  const def = QUEST_DEFINITIONS[questId];
+  if (!def) return false;
+  if (def.requiredLevel && char.level < def.requiredLevel) return false;
+  if (def.requiredClassNodeId && char.classNodeId !== def.requiredClassNodeId) {
+    return false;
+  }
+  const prereqId =
+    def.prerequisiteQuestId === undefined
+      ? QUEST_CHAIN_ORDER[QUEST_CHAIN_ORDER.indexOf(questId) - 1]
+      : def.prerequisiteQuestId;
+  if (!prereqId) return true;
+  return ensureQuestProgress(char)[prereqId]?.status === 'completed';
 }
 
 export function isQuestComplete(
@@ -143,12 +155,23 @@ export function recordMonsterKill(
 export function turnInQuest(
   account: AccountState,
   char: CharacterState,
-  questId: string
+  questId: string,
+  targetClassNodeId?: ClassNodeId
 ): ActionResult {
   const def = QUEST_DEFINITIONS[questId];
   if (!def) return { ok: false, reason: 'Unknown quest.' };
   if (!isQuestComplete(char, questId)) {
     return { ok: false, reason: 'Quest objectives are not complete yet.' };
+  }
+
+  let advanceTargetId: ClassNodeId | null = null;
+  if (def.advanceJobOnTurnIn) {
+    const options = getAvailableJobAdvancements(char);
+    const match = options.find((node) => node.id === targetClassNodeId);
+    if (!match) {
+      return { ok: false, reason: 'Choose Warrior, Scout, or Mage to advance.' };
+    }
+    advanceTargetId = match.id;
   }
 
   const progress = ensureQuestProgress(char);
@@ -160,6 +183,9 @@ export function turnInQuest(
     for (const itemId of def.rewards.itemIds) {
       addItemToBag(char, createItemInstance(itemId));
     }
+  }
+  if (advanceTargetId) {
+    advanceJob(char, advanceTargetId);
   }
   return { ok: true };
 }

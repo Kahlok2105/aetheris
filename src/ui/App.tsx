@@ -150,7 +150,7 @@ export function App({ bridge }: AppProps) {
   const {
     character: char,
     stats,
-    jobName,
+    className,
     xpNeeded,
     hotbarSkills,
     hotbarEntries,
@@ -195,7 +195,7 @@ export function App({ bridge }: AppProps) {
               <div class="hud-dock__identity-row">
                 <span class="hud-dock__level tabular-nums">LV.{char.level}</span>
                 <span class="hud-dock__name">{char.name}</span>
-                <span class="hud-dock__job">{jobName}</span>
+                <span class="hud-dock__job">{className}</span>
               </div>
               <div class="hud-dock__bars">
                 <ProgressBar label="HP" current={char.hp} max={stats.maxHp} tone="hp" />

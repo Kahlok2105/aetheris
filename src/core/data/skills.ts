@@ -1,5 +1,5 @@
-import type { AttributeStats, ClassId } from '../models/types';
-import type { ClassNodeId } from './classes';
+import type { AttributeStats, ClassNodeId } from '../models/types';
+import { getClassPath } from './classes';
 
 export type ClassSkillKind = 'active' | 'buff' | 'mobility';
 
@@ -325,17 +325,6 @@ export const PASSIVE_CLASS_SKILLS: Record<string, PassiveSkillDef> = {
   },
 };
 
-export function classIdToNodeId(classId: ClassId): ClassNodeId {
-  switch (classId) {
-    case 'vanguard':
-      return 'warrior';
-    case 'marksman':
-      return 'scout';
-    case 'arcanist':
-      return 'mage';
-  }
-}
-
 export function getActiveSkillById(skillId: string): ClassSkillDef | undefined {
   return ACTIVE_CLASS_SKILLS[skillId];
 }
@@ -359,13 +348,13 @@ export function getPassivesForNode(nodeId: ClassNodeId): PassiveSkillDef[] {
   );
 }
 
-export function getSkillsForClassId(classId: ClassId): AnyClassSkillDef[] {
-  const nodeId = classIdToNodeId(classId);
-  return [
-    ...getActiveSkillsForNode('novice'),
-    ...getActiveSkillsForNode(nodeId),
-    ...getPassivesForNode(nodeId),
-  ];
+export function getSkillsForClassNode(
+  nodeId: ClassNodeId
+): AnyClassSkillDef[] {
+  return getClassPath(nodeId).flatMap((id) => [
+    ...getActiveSkillsForNode(id),
+    ...getPassivesForNode(id),
+  ]);
 }
 
 /**

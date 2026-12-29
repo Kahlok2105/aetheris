@@ -1,8 +1,9 @@
+import { isNodeInBranch } from '../data/classes';
 import { ITEM_DEFINITIONS } from '../data/items';
 import {
   getActiveSkillById,
   getSkillById,
-  getSkillsForClassId,
+  getSkillsForClassNode,
 } from '../data/skills';
 import type {
   AccountState,
@@ -86,7 +87,13 @@ export function equipItemFromBag(
   if (def.requiredLevel && char.level < def.requiredLevel) {
     return { ok: false, reason: `Requires Level ${def.requiredLevel}` };
   }
-  if (def.requiredClass && !def.requiredClass.includes(char.classId)) {
+  if (
+    def.requiredClass &&
+    char.classNodeId !== 'novice' &&
+    !def.requiredClass.some((nodeId) =>
+      isNodeInBranch(char.classNodeId, nodeId)
+    )
+  ) {
     return { ok: false, reason: 'Wrong class for this item' };
   }
 
@@ -164,6 +171,16 @@ export function withdrawBankItemToBag(
   return { ok: true };
 }
 
+export function dropBagItem(
+  char: CharacterState,
+  itemUid: string
+): ActionResult {
+  const idx = char.bag.findIndex((i) => i.uid === itemUid);
+  if (idx === -1) return { ok: false, reason: 'Item not found in bag.' };
+  char.bag.splice(idx, 1);
+  return { ok: true };
+}
+
 export function sellBagItem(
   account: AccountState,
   char: CharacterState,
@@ -224,7 +241,7 @@ export function buyShopItem(
 
 export function getDefaultHotbar(char: CharacterState): HotbarEntry[] {
   const slots: HotbarEntry[] = Array.from({ length: HOTBAR_SIZE }, () => null);
-  const classSkills = getSkillsForClassId(char.classId)
+  const classSkills = getSkillsForClassNode(char.classNodeId)
     .filter((s) => s.kind !== 'passive' && (char.skillRanks[s.id] ?? 0) > 0)
     .slice(0, 2);
 

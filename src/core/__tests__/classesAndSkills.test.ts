@@ -22,6 +22,8 @@ describe('16-Node Class Tree & Starter/Tier 1 Skills', () => {
     expect(CLASS_TREE.novice.tier).toBe(0);
     expect(CLASS_TREE.novice.implemented).toBe(true);
     expect(CLASS_TREE.warrior.implemented).toBe(true);
+    expect(CLASS_TREE.scout.implemented).toBe(true);
+    expect(CLASS_TREE.mage.implemented).toBe(true);
 
     for (const node of nodes) {
       if (node.id === 'novice') continue;
@@ -30,7 +32,7 @@ describe('16-Node Class Tree & Starter/Tier 1 Skills', () => {
       expect(parent).toBeDefined();
       expect(node.tier).toBe(parent.tier + 1);
 
-      if (node.id !== 'warrior') {
+      if (node.tier >= 2) {
         expect(node.implemented).toBe(false);
       }
     }
@@ -113,7 +115,7 @@ describe('16-Node Class Tree & Starter/Tier 1 Skills', () => {
     });
   });
 
-  it('enforces unique skill IDs, valid CLASS_TREE node IDs, passive hotbar rejection, and legacy save normalization', () => {
+  it('enforces unique skill IDs, valid CLASS_TREE node IDs, passive hotbar rejection, and stale save cleanup', () => {
     const activeIds = Object.keys(ACTIVE_CLASS_SKILLS);
     const passiveIds = Object.keys(PASSIVE_CLASS_SKILLS);
     const overlap = activeIds.filter((id) => passiveIds.includes(id));
@@ -127,6 +129,7 @@ describe('16-Node Class Tree & Starter/Tier 1 Skills', () => {
     const hero = account.characters[0];
     resetFromTutorial(hero);
     hero.skillRanks.tenacity = 1;
+    hero.skillRanks.cleave = 1;
 
     // Reject unknown and passive skills on hotbar slots 1-8
     expect(equipSkillToHotbar(hero, 'nonexistent_skill', 0).ok).toBe(false);
@@ -134,18 +137,17 @@ describe('16-Node Class Tree & Starter/Tier 1 Skills', () => {
     expect(equipSkillToHotbar(hero, 'cleave', 2).ok).toBe(true);
     expect(hero.hotbar?.[2]).toEqual({ kind: 'skill', id: 'cleave' });
 
-    // Legacy save normalization migrates old IDs and drops invalid hotbar/skill entries
-    const legacyAccount = createInitialAccount(6000);
-    const legacyHero = legacyAccount.characters[0];
-    legacyHero.skillRanks = {
-      vg_cleave: 2,
-      vg_dash: 1,
-      vg_branch_iron: 1,
+    // Save normalization drops unknown skill IDs and passive hotbar entries
+    const staleAccount = createInitialAccount(6000);
+    const staleHero = staleAccount.characters[0];
+    staleHero.skillRanks = {
+      cleave: 2,
+      tenacity: 1,
       bogus_old_skill: 3,
     };
-    legacyHero.hotbar = [
-      { kind: 'skill', id: 'vg_cleave' },
-      { kind: 'skill', id: 'vg_branch_iron' }, // passive -> dropped from hotbar
+    staleHero.hotbar = [
+      { kind: 'skill', id: 'cleave' },
+      { kind: 'skill', id: 'tenacity' }, // passive -> dropped from hotbar
       { kind: 'skill', id: 'bogus_old_skill' }, // unknown -> dropped
       null,
       null,
@@ -153,11 +155,10 @@ describe('16-Node Class Tree & Starter/Tier 1 Skills', () => {
       null,
       null,
     ];
-    const restored = deserializeAccount(serializeAccount(legacyAccount));
+    const restored = deserializeAccount(serializeAccount(staleAccount));
     expect(restored).not.toBeNull();
     expect(restored!.characters[0].skillRanks).toEqual({
       cleave: 2,
-      quick_step: 1,
       tenacity: 1,
     });
     expect(restored!.characters[0].hotbar?.[0]).toEqual({

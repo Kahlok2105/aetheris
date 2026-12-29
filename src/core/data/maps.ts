@@ -203,6 +203,25 @@ export const MONSTER_DEFINITIONS: Record<string, MonsterDef> = {
       // Placeholder drops: customize later
     ],
   },
+  slime_king: {
+    id: 'slime_king',
+    name: 'Slime King',
+    level: 11,
+    maxHp: 520,
+    attack: 26,
+    defense: 13,
+    moveSpeed: 60,
+    xpReward: 220,
+    goldReward: 80,
+    isBoss: true,
+    colorHex: '#2f9e44',
+    width: 72,
+    height: 56,
+    dropTable: [
+      { itemId: 'mat_slime_gel', chance: 1 },
+      { itemId: 'eq_oak_buckler', chance: 0.12 },
+    ],
+  },
 };
 
 export const MAP_DEFINITIONS: Record<string, MapDefinition> = {
@@ -380,6 +399,14 @@ export const MAP_DEFINITIONS: Record<string, MapDefinition> = {
         targetY: 620,
         label: 'To Mossy Cliff',
       },
+      {
+        x: 1120,
+        y: 640,
+        targetMapId: 'field_slime_grotto',
+        targetX: 120,
+        targetY: 580,
+        label: "To Slime King's Grotto",
+      },
     ],
     spawns: [
       { monsterId: 'meadow_slime', x: 420, y: 640, patrolRadius: 150 },
@@ -453,6 +480,41 @@ export const MAP_DEFINITIONS: Record<string, MapDefinition> = {
         materialId: 'mat_iron_ore',
       },
     ],
+  },
+  field_slime_grotto: {
+    id: 'field_slime_grotto',
+    name: "Slime King's Grotto (Lv 10 Trial)",
+    isSafeZone: false,
+    recommendedLevel: 10,
+    width: 1200,
+    height: 700,
+    skyTopHex: '#0b2b26',
+    skyBottomHex: '#1f6f5c',
+    defaultSpawn: { x: 110, y: 580 },
+    platforms: [
+      { x: 0, y: 640, width: 1200, oneWay: false },
+      { x: 180, y: 510, width: 280, oneWay: true },
+      { x: 560, y: 450, width: 320, oneWay: true },
+      { x: 860, y: 520, width: 260, oneWay: true },
+    ],
+    ladders: [
+      { x: 320, topY: 510, bottomY: 640 },
+      { x: 700, topY: 450, bottomY: 510 },
+    ],
+    portals: [
+      {
+        x: 60,
+        y: 600,
+        targetMapId: 'field_green_meadow',
+        targetX: 1180,
+        targetY: 620,
+        label: 'To Green Meadow',
+      },
+    ],
+    spawns: [
+      { monsterId: 'slime_king', x: 900, y: 580, patrolRadius: 180 },
+    ],
+    resourceNodes: [],
   },
   field_shattered_hollow: {
     id: 'field_shattered_hollow',

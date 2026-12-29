@@ -96,6 +96,31 @@ export const QUEST_DEFINITIONS: Record<string, QuestDefinition> = {
       gold: 180,
     },
   },
+  q5_job_advance: {
+    id: 'q5_job_advance',
+    title: 'Job Advancement',
+    description:
+      "You are ready to choose your path. Enter Slime King's Grotto from Green Meadow, defeat the Slime King, then return to Elder Rowan to choose Warrior, Scout, or Mage.",
+    giverNpcId: 'npc_elder_rowan',
+    turnInNpcId: 'npc_elder_rowan',
+    prerequisiteQuestId: null,
+    requiredLevel: 10,
+    requiredClassNodeId: 'novice',
+    advanceJobOnTurnIn: true,
+    objectives: [
+      {
+        id: 'kill_slime_king',
+        type: 'kill_monster',
+        targetId: 'slime_king',
+        label: 'Defeat the Slime King',
+        requiredCount: 1,
+      },
+    ],
+    rewards: {
+      xp: 300,
+      gold: 200,
+    },
+  },
 };
 
 export const QUEST_CHAIN_ORDER: string[] = [
@@ -103,4 +128,5 @@ export const QUEST_CHAIN_ORDER: string[] = [
   'q2_stock_up',
   'q3_slime_cull',
   'q4_moss_golem',
+  'q5_job_advance',
 ];
