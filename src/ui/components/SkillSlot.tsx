@@ -25,9 +25,12 @@ const SKILL_ICON_PATHS: Record<string, string> = {
   arcane_bolt: 'assets/skills/mage_arcane_bolt.png',
   frost_ring: 'assets/skills/mage_frost_ring.png',
   blink: 'assets/skills/mage_blink.png',
+  tenacity: 'assets/skills/warrior_tenacity.png',
+  dexterity: 'assets/skills/scout_dexterity.png',
+  mental_fortitude: 'assets/skills/mage_mental_fortitude.png',
 };
 
-function renderSkillIcon(skillId?: string, name?: string) {
+export function renderSkillIcon(skillId?: string, name?: string) {
   const pngPath = skillId && SKILL_ICON_PATHS[skillId];
   if (pngPath) {
     return (

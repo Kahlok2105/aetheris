@@ -447,7 +447,9 @@ describe('M1 HUD & Modal Integration', () => {
     expect(dialog.textContent).not.toMatch(/Combat Power/i);
     expect(dialog.querySelector('.char-danger-zone')).toBeTruthy();
 
-    // Displays clean total (17), not inline 12 (+5)
+    // Displays clean total (17), not inline 12 (+5), plus class-aware Primary/Secondary ATK badges
+    expect(dialog.textContent).toContain('Primary ATK');
+    expect(dialog.textContent).toContain('Secondary ATK');
     const strBtn = screen.getByRole('button', { name: 'Strength: 17' });
     expect(strBtn.textContent).toContain('17');
     expect(strBtn.textContent).not.toContain('(+5)');

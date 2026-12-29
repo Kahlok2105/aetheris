@@ -17,7 +17,14 @@ import {
   resetAllocatedAttributes,
   resetFromTutorial,
 } from '../systems/progression';
-import { computeAttributeBreakdown, computeCharacterStats } from '../systems/stats';
+import {
+  CLASS_ATTACK_SCALING,
+  STAT_HARD_CAPS,
+  computeAttackPower,
+  computeAttributeBreakdown,
+  computeCharacterStats,
+  getAttributeRoleLabel,
+} from '../systems/stats';
 
 describe('16-Node Class Tree & Starter/Tier 1 Skills', () => {
   it('defines all 16 class nodes with valid parent/child hierarchy and no orphans', () => {
@@ -266,5 +273,77 @@ describe('16-Node Class Tree & Starter/Tier 1 Skills', () => {
       total: 2,
     });
     expect(computeCharacterStats(hero).maxHp).toBeGreaterThan(100);
+  });
+
+  it('applies class-specific Attack scaling, computeAttackPower consistency, universal attribute utility, and hard caps', () => {
+    expect(CLASS_ATTACK_SCALING.warrior).toEqual({
+      primary: 'strength',
+      primaryCoeff: 1.0,
+      secondary: 'vitality',
+      secondaryCoeff: 0.35,
+    });
+    expect(CLASS_ATTACK_SCALING.scout).toEqual({
+      primary: 'agility',
+      primaryCoeff: 0.85,
+      secondary: 'luck',
+      secondaryCoeff: 0.45,
+    });
+    expect(CLASS_ATTACK_SCALING.mage).toEqual({
+      primary: 'wisdom',
+      primaryCoeff: 1.35,
+    });
+
+    // Scout scales Attack from Agility + Luck, not Strength
+    const scoutAccount = createInitialAccount(9000);
+    const scout = scoutAccount.characters[0];
+    resetFromTutorial(scout);
+    scout.classNodeId = 'scout';
+    scout.equipment = {};
+    scout.attributes.agility = 20;
+    scout.attributes.luck = 10;
+    const scoutBreakdown = computeAttributeBreakdown(scout);
+    const scoutStats = computeCharacterStats(scout);
+    expect(scoutStats.attack).toBe(
+      computeAttackPower(
+        'scout',
+        scout.level,
+        scoutBreakdown,
+        CLASS_TREE.scout.bonuses?.attack ?? 0
+      )
+    );
+
+    // Mage scales Attack from Wisdom only
+    const mageAccount = createInitialAccount(9100);
+    const mage = mageAccount.characters[0];
+    resetFromTutorial(mage);
+    mage.classNodeId = 'mage';
+    mage.equipment = {};
+    mage.attributes.wisdom = 20;
+    const mageBreakdown = computeAttributeBreakdown(mage);
+    const mageStats = computeCharacterStats(mage);
+    expect(mageStats.attack).toBe(
+      computeAttackPower(
+        'mage',
+        mage.level,
+        mageBreakdown,
+        CLASS_TREE.mage.bonuses?.attack ?? 0
+      )
+    );
+    expect(getAttributeRoleLabel('mage', 'wisdom')).toBe('Primary ATK');
+    expect(getAttributeRoleLabel('mage', 'strength')).toBeNull();
+
+    // Extreme stacking clamps to STAT_HARD_CAPS & universal secondary buffs still apply
+    scout.attributes.agility = 9999;
+    scout.attributes.strength = 20;
+    scout.attributes.vitality = 20;
+    scout.attributes.wisdom = 9999;
+    const capped = computeCharacterStats(scout);
+    expect(capped.attackSpeed).toBeLessThanOrEqual(STAT_HARD_CAPS.attackSpeedMax);
+    expect(capped.evasion).toBeLessThanOrEqual(STAT_HARD_CAPS.evasionMax);
+    expect(capped.cooldownReduction).toBeLessThanOrEqual(
+      STAT_HARD_CAPS.cooldownReductionMax
+    );
+    expect(capped.hpRegen).toBe(5);
+    expect(capped.knockbackResist).toBeGreaterThan(0);
   });
 });

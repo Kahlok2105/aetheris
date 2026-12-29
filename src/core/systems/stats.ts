@@ -4,9 +4,105 @@ import { computePassiveStatBonuses } from '../data/skills';
 import type {
   AttributeStats,
   CharacterState,
+  ClassNodeId,
   CombatStats,
   EquipSlot,
 } from '../models/types';
+
+export const STAT_HARD_CAPS = {
+  attackSpeedMin: 0.5,
+  attackSpeedMax: 2.5,
+  attackSpeedBonusMax: 0.85,
+  moveSpeedBonusMax: 65,
+  evasionMax: 0.45,
+  critChanceMax: 0.65,
+  cooldownReductionMax: 0.4,
+  knockbackResistMax: 0.4,
+} as const;
+
+export type AttackArchetypeKey = 'warrior' | 'scout' | 'mage';
+
+export interface ClassAttackScalingConfig {
+  primary: keyof AttributeStats;
+  primaryCoeff: number;
+  secondary?: keyof AttributeStats;
+  secondaryCoeff?: number;
+}
+
+export const CLASS_ATTACK_SCALING: Record<
+  AttackArchetypeKey,
+  ClassAttackScalingConfig
+> = {
+  warrior: {
+    primary: 'strength',
+    primaryCoeff: 1.0,
+    secondary: 'vitality',
+    secondaryCoeff: 0.35,
+  },
+  scout: {
+    primary: 'agility',
+    primaryCoeff: 0.85,
+    secondary: 'luck',
+    secondaryCoeff: 0.45,
+  },
+  mage: {
+    primary: 'wisdom',
+    primaryCoeff: 1.35,
+  },
+};
+
+export function resolveAttackArchetype(
+  classNodeId: ClassNodeId
+): AttackArchetypeKey {
+  let curr: ClassNodeId | null = classNodeId;
+  while (curr) {
+    if (curr === 'warrior' || curr === 'scout' || curr === 'mage') {
+      return curr;
+    }
+    curr = CLASS_TREE[curr]?.parentId ?? null;
+  }
+  return 'warrior'; // Novice falls back to Warrior baseline
+}
+
+export function getClassAttackScaling(
+  classNodeId: ClassNodeId
+): ClassAttackScalingConfig {
+  return CLASS_ATTACK_SCALING[resolveAttackArchetype(classNodeId)];
+}
+
+export function getAttributeRoleLabel(
+  classNodeId: ClassNodeId,
+  attr: keyof AttributeStats
+): 'Primary ATK' | 'Secondary ATK' | null {
+  const scaling = getClassAttackScaling(classNodeId);
+  if (scaling.primary === attr) return 'Primary ATK';
+  if (scaling.secondary === attr) return 'Secondary ATK';
+  return null;
+}
+
+export function computeAttackPower(
+  classNodeId: ClassNodeId,
+  level: number,
+  breakdown: AttributeBreakdown,
+  bonusAttack: number = 0
+): number {
+  const base = CLASS_TREE[classNodeId].baseStats;
+  const scaling = getClassAttackScaling(classNodeId);
+  const primaryVal = breakdown[scaling.primary].total;
+  const secondaryVal = scaling.secondary
+    ? breakdown[scaling.secondary].total
+    : 0;
+  const attrAttack = Math.floor(
+    primaryVal * scaling.primaryCoeff +
+      secondaryVal * (scaling.secondaryCoeff ?? 0)
+  );
+  return (
+    base.baseAttack +
+    Math.floor((level - 1) * 1.8) +
+    attrAttack +
+    bonusAttack
+  );
+}
 
 export function xpForNextLevel(level: number): number {
   return Math.floor(40 + level * 25 + level * level * 3);
@@ -95,22 +191,29 @@ export function computeCharacterStats(char: CharacterState): CombatStats {
       (char.level - 1) * 6 +
       wis * 6 +
       passiveBonuses.maxMp,
-    attack:
-      base.baseAttack +
-      Math.floor((char.level - 1) * 1.8) +
-      Math.floor(str * 1.2 + wis * 0.35),
+    attack: computeAttackPower(char.classNodeId, char.level, breakdown),
     defense:
       base.baseDefense +
       Math.floor((char.level - 1) * 0.9) +
-      Math.floor(vit * 0.75),
-    attackSpeed: base.attackSpeed + Math.min(0.85, agi * 0.015),
-    moveSpeed: base.moveSpeed + Math.min(65, agi * 0.75),
+      Math.floor(vit * 0.75 + str * 0.25),
+    attackSpeed:
+      base.attackSpeed +
+      Math.min(STAT_HARD_CAPS.attackSpeedBonusMax, agi * 0.015),
+    moveSpeed:
+      base.moveSpeed +
+      Math.min(STAT_HARD_CAPS.moveSpeedBonusMax, agi * 0.75),
     jumpForce: base.jumpForce,
-    critChance: Math.min(0.65, 0.05 + luk * 0.008),
+    critChance: Math.min(STAT_HARD_CAPS.critChanceMax, 0.05 + luk * 0.008),
     critMultiplier: 1.5 + Math.min(0.5, luk * 0.005),
-    evasion: Math.min(0.45, 0.02 + agi * 0.005),
-    cooldownReduction: Math.min(0.4, wis * 0.006),
+    evasion: Math.min(STAT_HARD_CAPS.evasionMax, 0.02 + agi * 0.005),
+    cooldownReduction: Math.min(
+      STAT_HARD_CAPS.cooldownReductionMax,
+      wis * 0.004
+    ),
     attackRange: base.attackRange,
+    hpRegen: Number((vit * 0.25).toFixed(2)),
+    mpRegen: Number((3 + wis * 0.25).toFixed(2)),
+    knockbackResist: Math.min(STAT_HARD_CAPS.knockbackResistMax, str * 0.005),
   };
 
   if (cls.bonuses) {
@@ -129,11 +232,27 @@ export function computeCharacterStats(char: CharacterState): CombatStats {
     }
   }
 
-  // Enforce bounded caps
-  stats.critChance = Math.min(0.65, Math.max(0, stats.critChance));
-  stats.evasion = Math.min(0.45, Math.max(0, stats.evasion));
-  stats.cooldownReduction = Math.min(0.4, Math.max(0, stats.cooldownReduction));
-  stats.attackSpeed = Math.min(3.0, Math.max(0.5, stats.attackSpeed));
+  // Enforce bounded hard caps
+  stats.critChance = Math.min(
+    STAT_HARD_CAPS.critChanceMax,
+    Math.max(0, stats.critChance)
+  );
+  stats.evasion = Math.min(
+    STAT_HARD_CAPS.evasionMax,
+    Math.max(0, stats.evasion)
+  );
+  stats.cooldownReduction = Math.min(
+    STAT_HARD_CAPS.cooldownReductionMax,
+    Math.max(0, stats.cooldownReduction)
+  );
+  stats.attackSpeed = Math.min(
+    STAT_HARD_CAPS.attackSpeedMax,
+    Math.max(STAT_HARD_CAPS.attackSpeedMin, stats.attackSpeed)
+  );
+  stats.knockbackResist = Math.min(
+    STAT_HARD_CAPS.knockbackResistMax,
+    Math.max(0, stats.knockbackResist ?? 0)
+  );
 
   return stats;
 }
@@ -180,6 +299,9 @@ export function getEffectiveCooldown(
   baseCooldownSec: number,
   cooldownReduction: number
 ): number {
-  const clampedCdr = Math.min(0.4, Math.max(0, cooldownReduction));
+  const clampedCdr = Math.min(
+    STAT_HARD_CAPS.cooldownReductionMax,
+    Math.max(0, cooldownReduction)
+  );
   return Number((baseCooldownSec * (1 - clampedCdr)).toFixed(2));
 }

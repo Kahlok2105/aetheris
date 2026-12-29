@@ -45,6 +45,7 @@ import {
 import {
   computeAttributeBreakdown,
   computeCharacterStats,
+  getAttributeRoleLabel,
   xpForNextLevel,
   type AttributeBreakdown,
 } from '../../core/systems/stats';
@@ -75,6 +76,7 @@ export interface UiSnapshot {
   character: CharacterState;
   stats: CombatStats;
   attributeBreakdown?: AttributeBreakdown;
+  attributeRoles?: Partial<Record<keyof AttributeStats, string>>;
   className: string;
   xpNeeded: number;
   mapName: string;
@@ -165,6 +167,11 @@ export function createGameBridge(
       const character = store.getActiveCharacter();
       const stats = computeCharacterStats(character);
       const attributeBreakdown = computeAttributeBreakdown(character);
+      const attributeRoles: Partial<Record<keyof AttributeStats, string>> = {};
+      for (const k of ['strength', 'agility', 'luck', 'vitality', 'wisdom'] as const) {
+        const role = getAttributeRoleLabel(character.classNodeId, k);
+        if (role) attributeRoles[k] = role;
+      }
       const classNode = CLASS_TREE[character.classNodeId];
       const xpNeeded = xpForNextLevel(character.level);
       const worldScene = phaserHandle.getWorldScene();
@@ -183,6 +190,7 @@ export function createGameBridge(
         character,
         stats,
         attributeBreakdown,
+        attributeRoles,
         className: classNode.name,
         xpNeeded,
         mapName,

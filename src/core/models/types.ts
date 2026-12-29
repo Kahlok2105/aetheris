@@ -95,6 +95,9 @@ export interface CombatStats {
   evasion: number; // 0..0.45
   cooldownReduction: number; // 0..0.40
   attackRange: number; // pixels
+  hpRegen?: number; // per second
+  mpRegen?: number; // per second
+  knockbackResist?: number; // 0..0.40
 }
 
 export type ConsumableSubtype = 'potion' | 'scroll';

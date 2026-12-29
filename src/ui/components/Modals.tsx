@@ -8,7 +8,10 @@ import {
   type ItemDefinition,
   type ItemRarity,
 } from '../../core/models/types';
-import { computeAttributeBreakdown } from '../../core/systems/stats';
+import {
+  computeAttributeBreakdown,
+  getAttributeRoleLabel,
+} from '../../core/systems/stats';
 import type { UiBridge, UiSnapshot } from '../bridge/gameBridge';
 import { GameButton } from './GameButton';
 import { ItemGrid } from './ItemGrid';
@@ -85,11 +88,11 @@ const RARITY_LABELS: Record<ItemRarity, string> = {
 };
 
 const ATTR_LIST: Array<{ key: keyof AttributeStats; label: string; effect: string }> = [
-  { key: 'strength', label: 'Strength', effect: '+Attack' },
-  { key: 'agility', label: 'Agility', effect: '+Speed & Evasion' },
-  { key: 'luck', label: 'Luck', effect: '+Crit' },
-  { key: 'vitality', label: 'Vitality', effect: '+HP & Defense' },
-  { key: 'wisdom', label: 'Wisdom', effect: '+MP & CDR' },
+  { key: 'strength', label: 'Strength', effect: '+Def & KB Resist' },
+  { key: 'agility', label: 'Agility', effect: '+Atk Spd, Move, Eva' },
+  { key: 'luck', label: 'Luck', effect: '+Crit & Crit DMG' },
+  { key: 'vitality', label: 'Vitality', effect: '+HP, Def, HP Regen' },
+  { key: 'wisdom', label: 'Wisdom', effect: '+MP, MP Regen, CDR' },
 ];
 
 function formatItemBonuses(def: ItemDefinition | null | undefined): string {
@@ -130,6 +133,7 @@ export function GameModals({
     character: char,
     stats,
     attributeBreakdown,
+    attributeRoles,
     className,
     xpNeeded,
     hotbarEntries,
@@ -318,6 +322,9 @@ export function GameModals({
                 {ATTR_LIST.map(({ key, label, effect }) => {
                   const entry = breakdown[key];
                   const isOpen = inspectedAttr === key;
+                  const roleLabel =
+                    attributeRoles?.[key] ??
+                    getAttributeRoleLabel(char.classNodeId, key);
                   return (
                     <div class="dialog-row" key={key}>
                       <div
@@ -327,26 +334,39 @@ export function GameModals({
                           setInspectedAttr((curr) => (curr === key ? null : curr))
                         }
                       >
-                        <button
-                          type="button"
-                          class="attr-trigger"
-                          aria-label={`${label}: ${entry.total}`}
-                          aria-expanded={isOpen}
-                          onFocus={() => setInspectedAttr(key)}
-                          onBlur={() =>
-                            setInspectedAttr((curr) =>
-                              curr === key ? null : curr
-                            )
-                          }
-                          onClick={() =>
-                            setInspectedAttr((curr) =>
-                              curr === key ? null : key
-                            )
-                          }
-                        >
-                          <span>{label}:</span>{' '}
-                          <strong class="tabular-nums">{entry.total}</strong>
-                        </button>
+                        <div class="attr-trigger-row">
+                          <button
+                            type="button"
+                            class="attr-trigger"
+                            aria-label={`${label}: ${entry.total}`}
+                            aria-expanded={isOpen}
+                            onFocus={() => setInspectedAttr(key)}
+                            onBlur={() =>
+                              setInspectedAttr((curr) =>
+                                curr === key ? null : curr
+                              )
+                            }
+                            onClick={() =>
+                              setInspectedAttr((curr) =>
+                                curr === key ? null : key
+                              )
+                            }
+                          >
+                            <span>{label}:</span>{' '}
+                            <strong class="tabular-nums">{entry.total}</strong>
+                          </button>
+                          {roleLabel && (
+                            <span
+                              class={`attr-role-pill ${
+                                roleLabel === 'Primary ATK'
+                                  ? 'attr-role-pill--primary'
+                                  : 'attr-role-pill--secondary'
+                              }`}
+                            >
+                              {roleLabel}
+                            </span>
+                          )}
+                        </div>
                         <span class="dialog-row__meta">{effect}</span>
 
                         {isOpen && (

@@ -16,6 +16,7 @@ import { canAllocateSkill } from '../../core/systems/progression';
 import { getEffectiveCooldown } from '../../core/systems/stats';
 import type { UiBridge, UiSnapshot } from '../bridge/gameBridge';
 import { GameButton } from './GameButton';
+import { renderSkillIcon } from './SkillSlot';
 
 interface SkillsModalProps {
   bridge: UiBridge;
@@ -227,6 +228,9 @@ export function SkillsModal({ bridge, snapshot, onFeedback }: SkillsModalProps) 
               }`}
             >
               <div class="skill-card__top">
+                <div class="skill-card__icon">
+                  {renderSkillIcon(sk.id, sk.name)}
+                </div>
                 <div class="skill-card__title">
                   <strong>{sk.name}</strong>
                   <span class="tag tag-ready">{sk.kind}</span>
@@ -306,6 +310,9 @@ export function SkillsModal({ bridge, snapshot, onFeedback }: SkillsModalProps) 
               }`}
             >
               <div class="skill-card__top">
+                <div class="skill-card__icon">
+                  {renderSkillIcon(pk.id, pk.name)}
+                </div>
                 <div class="skill-card__title">
                   <strong>{pk.name}</strong>
                   <span class="tag tag-muted">Passive</span>
