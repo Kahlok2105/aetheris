@@ -2,6 +2,21 @@ import type { ItemDefinition } from '../models/types';
 
 export const ITEM_DEFINITIONS: Record<string, ItemDefinition> = {
   // === WEAPONS ===
+  wpn_rusty_sword: {
+    id: 'wpn_rusty_sword',
+    name: 'Rusty Sword',
+    category: 'equipment',
+    rarity: 'common',
+    slot: 'weapon',
+    visualKey: 'rusty-sword',
+    requiredClass: ['vanguard'],
+    requiredLevel: 1,
+    tradable: true,
+    description: 'A pitted starter broadsword with oxidized edges.',
+    statBonuses: { attack: 4 },
+    sellValue: 8,
+    buyValue: 20,
+  },
   wpn_iron_broadsword: {
     id: 'wpn_iron_broadsword',
     name: 'Iron Broadsword',
@@ -72,6 +87,19 @@ export const ITEM_DEFINITIONS: Record<string, ItemDefinition> = {
   },
 
   // === 10 ARMOR & ACCESSORY SLOTS ===
+  eq_sweaty_headband: {
+    id: 'eq_sweaty_headband',
+    name: 'Sweaty Headband',
+    category: 'equipment',
+    rarity: 'common',
+    slot: 'head',
+    visualKey: 'sweaty-headband',
+    tradable: true,
+    description: 'Well-worn cloth training band with burnt-orange trim.',
+    statBonuses: { defense: 1, maxHp: 8 },
+    sellValue: 6,
+    buyValue: 15,
+  },
   eq_leather_cap: {
     id: 'eq_leather_cap',
     name: 'Traveler Cap',
@@ -107,6 +135,19 @@ export const ITEM_DEFINITIONS: Record<string, ItemDefinition> = {
     statBonuses: { defense: 3, evasion: 0.02 },
     sellValue: 12,
     buyValue: 30,
+  },
+  eq_leather_guards: {
+    id: 'eq_leather_guards',
+    name: 'Leather Guards',
+    category: 'equipment',
+    rarity: 'common',
+    slot: 'gloves',
+    visualKey: 'leather-guards',
+    tradable: true,
+    description: 'Strapped saddle-brown forearm guards with sage lining.',
+    statBonuses: { defense: 2, attack: 1 },
+    sellValue: 9,
+    buyValue: 22,
   },
   eq_work_gloves: {
     id: 'eq_work_gloves',

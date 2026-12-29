@@ -54,6 +54,8 @@ function createMockBridge(
     equipPotionToHotbar: ReturnType<typeof vi.fn>;
     unequipSlot: ReturnType<typeof vi.fn>;
     sellItem: ReturnType<typeof vi.fn>;
+    depositToBank: ReturnType<typeof vi.fn>;
+    withdrawFromBank: ReturnType<typeof vi.fn>;
     buyItem: ReturnType<typeof vi.fn>;
     acceptQuest: ReturnType<typeof vi.fn>;
     turnInQuest: ReturnType<typeof vi.fn>;
@@ -73,6 +75,8 @@ function createMockBridge(
     equipPotionToHotbar: vi.fn(() => ({ ok: true })),
     unequipSlot: vi.fn(() => ({ ok: true })),
     sellItem: vi.fn(() => ({ ok: true })),
+    depositToBank: vi.fn(() => ({ ok: true })),
+    withdrawFromBank: vi.fn(() => ({ ok: true })),
     buyItem: vi.fn(() => ({ ok: true })),
     acceptQuest: vi.fn(() => ({ ok: true })),
     turnInQuest: vi.fn(() => ({ ok: true })),
@@ -107,6 +111,8 @@ function createMockBridge(
     equipPotionToHotbar: spies.equipPotionToHotbar,
     unequipSlot: spies.unequipSlot,
     sellItem: spies.sellItem,
+    depositToBank: spies.depositToBank,
+    withdrawFromBank: spies.withdrawFromBank,
     buyItem: spies.buyItem,
     acceptQuest: spies.acceptQuest,
     turnInQuest: spies.turnInQuest,
@@ -245,10 +251,11 @@ describe('M1 HUD & Modal Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Cleave/i }));
     expect(screen.getByText('Not enough MP for Cleave.')).toBeTruthy();
 
-    // Open Equipment modal and click Sell -> shows confirmation bar, does not sell immediately
+    // Open Equipment modal, inspect a bag slot, and click Sell -> shows confirmation bar
     fireEvent.click(screen.getByRole('button', { name: 'Equipment' }));
-    const sellButtons = screen.getAllByRole('button', { name: 'Sell' });
-    fireEvent.click(sellButtons[0]);
+    const capSlots = screen.getAllByRole('button', { name: /Traveler Cap/i });
+    fireEvent.focus(capSlots[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Sell' }));
     expect(spies.sellItem).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Confirm Sell' }));
@@ -364,8 +371,9 @@ describe('M1 HUD & Modal Integration', () => {
     render(<App bridge={bridge} />);
     fireEvent.click(screen.getByRole('button', { name: 'Equipment' }));
 
-    const equipButtons = screen.getAllByRole('button', { name: 'Equip' });
-    fireEvent.click(equipButtons[equipButtons.length - 1]);
+    const potionSlot = screen.getByRole('button', { name: /HP Potion/i });
+    fireEvent.focus(potionSlot);
+    fireEvent.click(screen.getByRole('button', { name: 'Equip' }));
 
     expect(
       screen.getByRole('dialog', { name: 'Choose hotbar slot' })
@@ -443,7 +451,10 @@ describe('M1 HUD & Modal Integration', () => {
     expect(dialog.querySelectorAll('.paperdoll-slot--locked').length).toBe(8);
     expect(screen.queryByRole('button', { name: 'Unequip' })).toBeNull();
     expect(dialog.textContent).toContain('M2+');
-    expect(dialog.textContent).toContain('Traveler Cap');
+
+    const capSlots = screen.getAllByRole('button', { name: /Traveler Cap/i });
+    fireEvent.focus(capSlots[0]);
+    expect(dialog.querySelector('.item-tooltip')?.textContent).toContain('Traveler Cap');
     expect(dialog.querySelector('.stat-delta--pos')).toBeTruthy();
 
     // Hover/focus shows tooltip and desktop click unequips
@@ -472,5 +483,43 @@ describe('M1 HUD & Modal Integration', () => {
     const bagTab = screen.getByRole('tab', { name: /Bag/i });
     fireEvent.click(bagTab);
     expect(dialog.querySelector('.equip-split--mobile-bag')).toBeTruthy();
+  });
+
+  it('opens Account Bank (Keeper Mira) from HUD Bank button with deposit/withdraw and untradable guard', () => {
+    const store = new GameStore();
+    const account = store.getState();
+    const char = store.getActiveCharacter();
+    const boundItem = createItemInstance('eq_leather_cap', Date.now(), 1);
+    boundItem.tradable = false;
+    addItemToBag(char, boundItem);
+    const bankItem = createItemInstance('eq_swift_boots', Date.now() + 1, 1);
+    account.bankItems.push(bankItem);
+
+    const { bridge, spies } = createMockBridge({ account, character: char });
+    render(<App bridge={bridge} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bank' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain('Keeper Mira — Account Bank');
+    expect(dialog.textContent).toContain('1 / 80');
+    expect(dialog.textContent).toContain('3 / 40');
+
+    // Untradable bag item cannot be deposited
+    const untradableSlot = screen.getByRole('button', { name: /Untradable/i });
+    fireEvent.focus(untradableSlot);
+    const depositBtn = screen.getByRole('button', { name: 'Deposit' }) as HTMLButtonElement;
+    expect(depositBtn.disabled).toBe(true);
+
+    // Tradable bag item deposits cleanly
+    const tradableSlots = screen.getAllByRole('button', { name: /Traveler Cap.*Tradable/i });
+    fireEvent.focus(tradableSlots[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Deposit' }));
+    expect(spies.depositToBank).toHaveBeenCalledTimes(1);
+
+    // Bank storage item withdraws cleanly
+    const bankSlot = dialog.querySelector('.bank-pane--storage .item-slot')!;
+    fireEvent.focus(bankSlot);
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }));
+    expect(spies.withdrawFromBank).toHaveBeenCalledWith(bankItem.uid);
   });
 });

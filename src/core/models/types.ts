@@ -86,6 +86,7 @@ export interface ItemDefinition {
   category: ItemCategory;
   rarity: ItemRarity;
   slot?: EquipSlot;
+  visualKey?: string;
   requiredClass?: ClassId[];
   requiredLevel?: number;
   tradable: boolean;

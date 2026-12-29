@@ -10,13 +10,15 @@ import {
 } from '../../core/systems/quests';
 import type { UiBridge, UiSnapshot } from '../bridge/gameBridge';
 import { GameButton } from './GameButton';
+import { ItemGrid } from './ItemGrid';
 import { Modal } from './Modal';
 
 export type NpcModalId =
   | 'none'
   | 'npc_elder_rowan'
   | 'npc_merchant_lyra'
-  | 'npc_blacksmith_kael';
+  | 'npc_blacksmith_kael'
+  | 'npc_keeper_mira';
 
 interface NpcModalsProps {
   npcId: NpcModalId;
@@ -34,11 +36,14 @@ const MERCHANT_STOCK_IDS = [
 ] as const;
 
 const BLACKSMITH_STOCK_IDS = [
+  'wpn_rusty_sword',
   'wpn_iron_broadsword',
   'wpn_oak_longbow',
   'wpn_ash_staff',
+  'eq_sweaty_headband',
   'eq_leather_cap',
   'eq_linen_tunic',
+  'eq_leather_guards',
   'eq_swift_boots',
 ] as const;
 
@@ -50,9 +55,11 @@ export function NpcModals({
   onFeedback,
 }: NpcModalsProps) {
   const [blacksmithTab, setBlacksmithTab] = useState<'shop' | 'upgrade'>('shop');
+  const [bankMobilePane, setBankMobilePane] = useState<'storage' | 'bag'>('storage');
 
   useEffect(() => {
     setBlacksmithTab('shop');
+    setBankMobilePane('storage');
   }, [npcId]);
 
   const { account, character: char } = snapshot;
@@ -62,7 +69,9 @@ export function NpcModals({
       ? 'Merchant Lyra'
       : npcId === 'npc_blacksmith_kael'
         ? 'Blacksmith Kael'
-        : 'Elder Rowan';
+        : npcId === 'npc_keeper_mira'
+          ? 'Keeper Mira — Account Bank'
+          : 'Elder Rowan';
 
   const bagConsumables = char.bag.filter(
     (item) => ITEM_DEFINITIONS[item.defId]?.category === 'consumable'
@@ -93,6 +102,75 @@ export function NpcModals({
 
   return (
     <Modal open={npcId !== 'none'} title={title} onClose={onClose}>
+      {npcId === 'npc_keeper_mira' && (
+        <>
+          <div class="bank-mobile-tabs" role="tablist" aria-label="Account Bank sections">
+            <GameButton
+              size="sm"
+              variant={bankMobilePane === 'storage' ? 'primary' : 'default'}
+              role="tab"
+              aria-selected={bankMobilePane === 'storage'}
+              onClick={() => setBankMobilePane('storage')}
+            >
+              Storage ({account.bankItems.length}/80)
+            </GameButton>
+            <GameButton
+              size="sm"
+              variant={bankMobilePane === 'bag' ? 'primary' : 'default'}
+              role="tab"
+              aria-selected={bankMobilePane === 'bag'}
+              onClick={() => setBankMobilePane('bag')}
+            >
+              Bag ({char.bag.length}/40)
+            </GameButton>
+          </div>
+
+          <div class={`bank-split bank-split--mobile-${bankMobilePane}`}>
+            <div class="card bank-pane bank-pane--storage">
+              <div class="dialog-toolbar">
+                <strong>Account Storage</strong>
+                <span class="dialog-row__meta tabular-nums">
+                  {account.bankItems.length} / 80
+                </span>
+              </div>
+              <ItemGrid
+                items={account.bankItems}
+                mode="bank-storage"
+                emptyText="Account storage is empty. Deposit tradable items from your Bag."
+                onWithdraw={(item, def) => {
+                  const res = bridge.withdrawFromBank?.(item.uid) ?? {
+                    ok: false,
+                    reason: 'Account Bank unavailable.',
+                  };
+                  onFeedback(res, `Withdrew ${def?.name ?? item.defId}.`);
+                }}
+              />
+            </div>
+
+            <div class="card bank-pane bank-pane--bag">
+              <div class="dialog-toolbar">
+                <strong>Bag</strong>
+                <span class="dialog-row__meta tabular-nums">
+                  {char.bag.length} / 40
+                </span>
+              </div>
+              <ItemGrid
+                items={char.bag}
+                mode="bank-bag"
+                emptyText="Bag is empty"
+                onDeposit={(item, def) => {
+                  const res = bridge.depositToBank?.(item.uid) ?? {
+                    ok: false,
+                    reason: 'Account Bank unavailable.',
+                  };
+                  onFeedback(res, `Deposited ${def?.name ?? item.defId}.`);
+                }}
+              />
+            </div>
+          </div>
+        </>
+      )}
+
       {npcId === 'npc_merchant_lyra' && (
         <div class="grid-2">
           <div class="card">

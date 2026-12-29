@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SKILL_DEFINITIONS } from '../data/classes';
-import { MAP_DEFINITIONS } from '../data/maps';
+import { ITEM_DEFINITIONS } from '../data/items';
+import { MAP_DEFINITIONS, MONSTER_DEFINITIONS } from '../data/maps';
 import { ALL_EQUIP_SLOTS, M1_ACTIVE_EQUIP_SLOTS } from '../models/types';
 import { createCharacter, createInitialAccount } from '../store/gameStore';
 import {
@@ -18,6 +19,7 @@ import {
   getBagItemCountByDefId,
   sellBagItem,
   transferBagItemToBank,
+  unequipSlotToBag,
 } from '../systems/inventory';
 import {
   acceptQuest,
@@ -257,5 +259,53 @@ describe('Core RPG & Combat Systems (M0/M1)', () => {
     expect(hollow).toBeDefined();
     expect(hollow.recommendedLevel).toBe(10);
     expect(hollow.spawns.every((s) => s.monsterId === 'hollow_sentinel')).toBe(true);
+  });
+
+  it('registers Sweaty Headband, Rusty Sword, and Leather Guards with visualKeys, equip/unequip, shop buy/sell, and drops', () => {
+    expect(ITEM_DEFINITIONS.eq_sweaty_headband.visualKey).toBe('sweaty-headband');
+    expect(ITEM_DEFINITIONS.wpn_rusty_sword.visualKey).toBe('rusty-sword');
+    expect(ITEM_DEFINITIONS.eq_leather_guards.visualKey).toBe('leather-guards');
+
+    expect(
+      MONSTER_DEFINITIONS.meadow_slime.dropTable.some(
+        (d) => d.itemId === 'eq_sweaty_headband'
+      )
+    ).toBe(true);
+    expect(
+      MONSTER_DEFINITIONS.meadow_slime.dropTable.some(
+        (d) => d.itemId === 'wpn_rusty_sword'
+      )
+    ).toBe(true);
+    expect(
+      MONSTER_DEFINITIONS.stump_sprite.dropTable.some(
+        (d) => d.itemId === 'eq_leather_guards'
+      )
+    ).toBe(true);
+
+    const account = createInitialAccount(4000);
+    const hero = account.characters[0];
+    resetFromTutorial(hero);
+    account.gold = 100;
+
+    expect(buyShopItem(account, hero, 'eq_sweaty_headband', 1).ok).toBe(true);
+    expect(buyShopItem(account, hero, 'wpn_rusty_sword', 1).ok).toBe(true);
+    expect(buyShopItem(account, hero, 'eq_leather_guards', 1).ok).toBe(true);
+    expect(account.gold).toBe(43);
+
+    const headband = hero.bag.find((i) => i.defId === 'eq_sweaty_headband')!;
+    const sword = hero.bag.find((i) => i.defId === 'wpn_rusty_sword')!;
+    const guards = hero.bag.find((i) => i.defId === 'eq_leather_guards')!;
+
+    expect(equipItemFromBag(hero, headband.uid, undefined, M1_ACTIVE_EQUIP_SLOTS).ok).toBe(true);
+    expect(equipItemFromBag(hero, sword.uid, undefined, M1_ACTIVE_EQUIP_SLOTS).ok).toBe(true);
+    expect(equipItemFromBag(hero, guards.uid).ok).toBe(true);
+
+    expect(unequipSlotToBag(hero, 'head').ok).toBe(true);
+    expect(unequipSlotToBag(hero, 'weapon').ok).toBe(true);
+    expect(unequipSlotToBag(hero, 'gloves').ok).toBe(true);
+
+    expect(sellBagItem(account, hero, headband.uid, 1)).toBe(6);
+    expect(sellBagItem(account, hero, sword.uid, 1)).toBe(8);
+    expect(sellBagItem(account, hero, guards.uid, 1)).toBe(9);
   });
 });

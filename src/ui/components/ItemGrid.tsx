@@ -1,0 +1,393 @@
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { ITEM_DEFINITIONS } from '../../core/data/items';
+import type {
+  EquipSlot,
+  ItemDefinition,
+  ItemInstance,
+  ItemRarity,
+} from '../../core/models/types';
+import { getItemQuantity } from '../../core/systems/inventory';
+import { GameButton } from './GameButton';
+
+export type ItemGridMode = 'equipment' | 'bank-bag' | 'bank-storage';
+
+interface ItemGridProps {
+  items: ItemInstance[];
+  mode: ItemGridMode;
+  equippedBySlot?: Partial<Record<EquipSlot, ItemInstance>>;
+  emptyText?: string;
+  onEquip?: (item: ItemInstance, def: ItemDefinition) => void;
+  onSell?: (item: ItemInstance) => void;
+  onDeposit?: (item: ItemInstance, def: ItemDefinition | undefined) => void;
+  onWithdraw?: (item: ItemInstance, def: ItemDefinition | undefined) => void;
+}
+
+const RARITY_LABELS: Record<ItemRarity, string> = {
+  common: 'Common',
+  uncommon: 'Uncommon',
+  rare: 'Rare',
+  epic: 'Epic',
+};
+
+const STAT_KEYS: Array<{
+  key: 'attack' | 'defense' | 'maxHp' | 'maxMp' | 'moveSpeed';
+  label: string;
+}> = [
+  { key: 'attack', label: 'Atk' },
+  { key: 'defense', label: 'Def' },
+  { key: 'maxHp', label: 'HP' },
+  { key: 'maxMp', label: 'MP' },
+  { key: 'moveSpeed', label: 'Spd' },
+];
+
+function formatItemBonuses(def: ItemDefinition | null | undefined): string {
+  if (!def) return '';
+  const parts: string[] = [];
+  if (def.statBonuses?.attack) parts.push(`+${def.statBonuses.attack} Atk`);
+  if (def.statBonuses?.defense) parts.push(`+${def.statBonuses.defense} Def`);
+  if (def.statBonuses?.maxHp) parts.push(`+${def.statBonuses.maxHp} HP`);
+  if (def.statBonuses?.maxMp) parts.push(`+${def.statBonuses.maxMp} MP`);
+  if (def.statBonuses?.moveSpeed) {
+    parts.push(`+${Math.round(def.statBonuses.moveSpeed)} Spd`);
+  }
+  return parts.join(', ');
+}
+
+function getEquipmentDeltas(
+  candidate: ItemDefinition,
+  equippedDef: ItemDefinition | null | undefined
+): Array<{ label: string; delta: number }> {
+  const deltas: Array<{ label: string; delta: number }> = [];
+  for (const { key, label } of STAT_KEYS) {
+    const nextVal = candidate.statBonuses?.[key] ?? 0;
+    const prevVal = equippedDef?.statBonuses?.[key] ?? 0;
+    const diff = Math.round(nextVal - prevVal);
+    if (diff !== 0) {
+      deltas.push({ label, delta: diff });
+    }
+  }
+  return deltas;
+}
+
+function getItemGlyph(def: ItemDefinition | undefined): string {
+  if (!def) return '◆';
+  if (def.category === 'equipment') {
+    switch (def.slot) {
+      case 'weapon':
+        return '⚔';
+      case 'head':
+        return '⌃';
+      case 'top':
+        return '▣';
+      case 'bottoms':
+        return '▤';
+      case 'gloves':
+        return '🧤';
+      case 'shoes':
+        return '👢';
+      case 'cape':
+        return '▷';
+      case 'earrings':
+        return '◇';
+      case 'necklace':
+        return '◎';
+      case 'ring1':
+      case 'ring2':
+        return '○';
+      default:
+        return '⚔';
+    }
+  }
+  if (def.category === 'consumable') {
+    return def.consumableSubtype === 'scroll' ? '📜' : '🧪';
+  }
+  return '◆';
+}
+
+export function ItemGrid({
+  items,
+  mode,
+  equippedBySlot,
+  emptyText = 'Empty',
+  onEquip,
+  onSell,
+  onDeposit,
+  onWithdraw,
+}: ItemGridProps) {
+  const [activeUid, setActiveUid] = useState<string | null>(null);
+  const [lastPointerType, setLastPointerType] = useState<string>('mouse');
+  const [tooltipPos, setTooltipPos] = useState<{
+    top: number;
+    left: number;
+  } | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const slotRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  const updateTooltipPosition = () => {
+    if (!activeUid) return;
+    const trigger = slotRefs.current[activeUid];
+    const tooltip = tooltipRef.current;
+    if (!trigger || !tooltip) return;
+
+    const triggerRect = trigger.getBoundingClientRect();
+    const tooltipRect = tooltip.getBoundingClientRect();
+    const margin = 8;
+    const gap = 6;
+    const viewportW = window.innerWidth;
+    const viewportH = window.innerHeight;
+    const tipW = tooltipRect.width;
+    const tipH = tooltipRect.height;
+
+    const spaceBelow = viewportH - triggerRect.bottom - gap - margin;
+    const spaceAbove = triggerRect.top - gap - margin;
+    let top = triggerRect.bottom + gap;
+    if (spaceBelow < tipH && spaceAbove > spaceBelow) {
+      top = triggerRect.top - gap - tipH;
+    }
+    top = Math.max(margin, Math.min(top, viewportH - margin - tipH));
+
+    let left = triggerRect.left + triggerRect.width / 2 - tipW / 2;
+    left = Math.max(margin, Math.min(left, viewportW - margin - tipW));
+
+    setTooltipPos({ top, left });
+  };
+
+  useLayoutEffect(() => {
+    if (!activeUid) {
+      setTooltipPos(null);
+      return;
+    }
+    updateTooltipPosition();
+    const handleReflow = () => updateTooltipPosition();
+    window.addEventListener('resize', handleReflow);
+    window.addEventListener('scroll', handleReflow, true);
+    return () => {
+      window.removeEventListener('resize', handleReflow);
+      window.removeEventListener('scroll', handleReflow, true);
+    };
+  }, [activeUid]);
+
+  if (items.length === 0) {
+    return <span class="dialog-empty">{emptyText}</span>;
+  }
+
+  return (
+    <div class="item-grid" role="list">
+      {items.map((item) => {
+        const def = ITEM_DEFINITIONS[item.defId];
+        const qty = getItemQuantity(item);
+        const bonusText = formatItemBonuses(def);
+        const isActive = activeUid === item.uid;
+        const isPotion =
+          def?.category === 'consumable' && def?.consumableSubtype === 'potion';
+        const isEquippable = def?.category === 'equipment' || isPotion;
+        const isBlockedInBank = mode === 'bank-bag' && !item.tradable;
+
+        const equippedInSlot =
+          mode === 'equipment' && def?.slot && equippedBySlot
+            ? equippedBySlot[def.slot]
+            : undefined;
+        const equippedDef = equippedInSlot
+          ? ITEM_DEFINITIONS[equippedInSlot.defId]
+          : undefined;
+        const deltas =
+          mode === 'equipment' && def?.category === 'equipment'
+            ? getEquipmentDeltas(def, equippedDef)
+            : [];
+
+        const triggerPrimaryAction = () => {
+          if (mode === 'bank-bag') {
+            onDeposit?.(item, def);
+            setActiveUid(null);
+            return;
+          }
+          if (mode === 'bank-storage') {
+            onWithdraw?.(item, def);
+            setActiveUid(null);
+            return;
+          }
+          if (def && isEquippable) {
+            onEquip?.(item, def);
+            setActiveUid(null);
+          }
+        };
+
+        const ariaLabel = `${def?.name ?? item.defId}${qty > 1 ? ` x${qty}` : ''}${
+          def?.rarity ? ` (${RARITY_LABELS[def.rarity]})` : ''
+        }, ${item.tradable ? 'Tradable' : 'Untradable'}${
+          bonusText ? `. ${bonusText}` : ''
+        }`;
+
+        return (
+          <div
+            key={item.uid}
+            role="listitem"
+            class={`item-slot-wrap${isActive ? ' item-slot-wrap--active' : ''}`}
+            onMouseEnter={() => setActiveUid(item.uid)}
+            onMouseLeave={() =>
+              setActiveUid((curr) => (curr === item.uid ? null : curr))
+            }
+          >
+            <button
+              ref={(el) => {
+                slotRefs.current[item.uid] = el;
+              }}
+              type="button"
+              class={`item-slot item-slot--${def?.rarity ?? 'common'}${
+                isActive ? ' item-slot--active' : ''
+              }${isBlockedInBank ? ' item-slot--locked' : ''}`}
+              aria-label={ariaLabel}
+              aria-disabled={isBlockedInBank || undefined}
+              onPointerDown={(e) => {
+                setLastPointerType(e.pointerType || 'mouse');
+              }}
+              onFocus={() => setActiveUid(item.uid)}
+              onClick={() => {
+                if (lastPointerType === 'touch') {
+                  if (activeUid !== item.uid) {
+                    setActiveUid(item.uid);
+                    return;
+                  }
+                }
+                if (mode === 'bank-bag' || mode === 'bank-storage') {
+                  triggerPrimaryAction();
+                } else {
+                  setActiveUid((curr) => (curr === item.uid ? null : item.uid));
+                }
+              }}
+            >
+              <span class="item-slot__glyph" aria-hidden="true">
+                {getItemGlyph(def)}
+              </span>
+              {qty > 1 && (
+                <span class="item-slot__qty tabular-nums">x{qty}</span>
+              )}
+              {!item.tradable && (
+                <span class="item-slot__bound" aria-hidden="true" title="Untradable">
+                  🔒
+                </span>
+              )}
+            </button>
+
+            {isActive && (
+              <div
+                ref={tooltipRef}
+                class="item-tooltip"
+                role="tooltip"
+                style={{
+                  top: `${tooltipPos?.top ?? -9999}px`,
+                  left: `${tooltipPos?.left ?? -9999}px`,
+                }}
+              >
+                <div class="item-tooltip__head">
+                  <strong>
+                    {def?.name ?? item.defId}
+                    {qty > 1 ? ` x${qty}` : ''}
+                  </strong>
+                  {def?.rarity && (
+                    <span class={`rarity-pill rarity-pill--${def.rarity}`}>
+                      {RARITY_LABELS[def.rarity]}
+                    </span>
+                  )}
+                </div>
+
+                <div class="item-tooltip__tags">
+                  <span
+                    class={`tag ${item.tradable ? 'tag-tradable' : 'tag-bound'}`}
+                  >
+                    {item.tradable ? 'Tradable' : 'Untradable'}
+                  </span>
+                  {mode === 'equipment' && def?.sellValue !== undefined && (
+                    <span class="text-muted text-small tabular-nums">
+                      Sell: {def.sellValue}g
+                    </span>
+                  )}
+                </div>
+
+                {bonusText && (
+                  <div class="item-tooltip__stats tabular-nums">{bonusText}</div>
+                )}
+
+                {deltas.length > 0 && (
+                  <div class="stat-delta-row tabular-nums">
+                    {deltas.map((d) => (
+                      <span
+                        key={d.label}
+                        class={`stat-delta ${
+                          d.delta > 0 ? 'stat-delta--pos' : 'stat-delta--neg'
+                        }`}
+                      >
+                        {d.delta > 0 ? `+${d.delta}` : d.delta} {d.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {isBlockedInBank && (
+                  <div class="item-tooltip__warn">
+                    Untradable items cannot enter the Account Bank.
+                  </div>
+                )}
+
+                <div class="item-tooltip__actions">
+                  {mode === 'equipment' && (
+                    <>
+                      {isEquippable && def && (
+                        <GameButton
+                          variant="primary"
+                          size="sm"
+                          onClick={() => {
+                            onEquip?.(item, def);
+                            setActiveUid(null);
+                          }}
+                        >
+                          Equip
+                        </GameButton>
+                      )}
+                      <GameButton
+                        variant="danger"
+                        size="sm"
+                        onClick={() => {
+                          onSell?.(item);
+                          setActiveUid(null);
+                        }}
+                      >
+                        Sell
+                      </GameButton>
+                    </>
+                  )}
+                  {mode === 'bank-bag' && (
+                    <GameButton
+                      variant="primary"
+                      size="sm"
+                      disabled={!item.tradable}
+                      disabledReason="Untradable items cannot enter the Account Bank"
+                      onClick={() => {
+                        onDeposit?.(item, def);
+                        setActiveUid(null);
+                      }}
+                    >
+                      Deposit
+                    </GameButton>
+                  )}
+                  {mode === 'bank-storage' && (
+                    <GameButton
+                      variant="primary"
+                      size="sm"
+                      onClick={() => {
+                        onWithdraw?.(item, def);
+                        setActiveUid(null);
+                      }}
+                    >
+                      Withdraw
+                    </GameButton>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

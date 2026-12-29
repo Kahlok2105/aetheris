@@ -58,6 +58,7 @@ const MODAL_NPC_IDS = new Set([
   'npc_elder_rowan',
   'npc_merchant_lyra',
   'npc_blacksmith_kael',
+  'npc_keeper_mira',
 ]);
 
 export class WorldScene extends Phaser.Scene {

@@ -73,7 +73,8 @@ export function App({ bridge }: AppProps) {
       if (
         npcId === 'npc_elder_rowan' ||
         npcId === 'npc_merchant_lyra' ||
-        npcId === 'npc_blacksmith_kael'
+        npcId === 'npc_blacksmith_kael' ||
+        npcId === 'npc_keeper_mira'
       ) {
         setActiveModal('none');
         setActiveNpcModal(npcId);
@@ -315,12 +316,12 @@ export function App({ bridge }: AppProps) {
               </GameButton>
               <GameButton
                 size="sm"
-                disabled
-                aria-disabled="true"
-                disabledReason="Shared bank unlocks in M2"
+                onClick={() => {
+                  setActiveModal('none');
+                  setActiveNpcModal('npc_keeper_mira');
+                }}
               >
-                <span class="hud-menu-btn__label">Bank</span>
-                <span class="hud-menu-btn__lock" aria-hidden="true">M2</span>
+                Bank
               </GameButton>
               <GameButton
                 size="sm"

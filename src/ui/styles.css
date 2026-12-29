@@ -1433,13 +1433,15 @@ body,
   background: var(--ui-panel-raised);
 }
 
+.paperdoll-slot-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
 .paperdoll-tooltip {
   position: absolute;
-  bottom: var(--ui-space-1);
-  left: 50%;
-  transform: translateX(-50%);
   width: max-content;
-  max-width: min(260px, 100%);
+  max-width: min(210px, 64vw);
   padding: var(--ui-space-1-5) var(--ui-space-2);
   background: var(--ui-panel-raised);
   border: 1px solid var(--ui-border-strong);
@@ -1450,6 +1452,38 @@ body,
   display: flex;
   flex-direction: column;
   gap: var(--ui-space-0-5);
+}
+
+.paperdoll-tooltip--above-center {
+  bottom: calc(100% + var(--ui-space-1));
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.paperdoll-tooltip--above-left {
+  bottom: calc(100% + var(--ui-space-1));
+  left: 0;
+}
+
+.paperdoll-tooltip--above-right {
+  bottom: calc(100% + var(--ui-space-1));
+  right: 0;
+}
+
+.paperdoll-tooltip--below-center {
+  top: calc(100% + var(--ui-space-1));
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.paperdoll-tooltip--below-left {
+  top: calc(100% + var(--ui-space-1));
+  left: 0;
+}
+
+.paperdoll-tooltip--below-right {
+  top: calc(100% + var(--ui-space-1));
+  right: 0;
 }
 
 .paperdoll-tooltip__head {
@@ -1532,20 +1566,228 @@ body,
   min-height: var(--ui-touch-min);
 }
 
+/* Square ItemGrid & Account Bank Split (reused by Equipment & Keeper Mira) */
+.item-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+  gap: var(--ui-space-1-5);
+  align-items: start;
+}
+
+.item-slot-wrap {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.item-slot {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  min-width: var(--ui-touch-min);
+  min-height: var(--ui-touch-min);
+  padding: var(--ui-space-1);
+  border-radius: var(--ui-radius-sm);
+  border: 2px solid var(--ui-border-strong);
+  background: var(--ui-panel);
+  box-shadow: var(--ui-shadow-bevel);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--ui-text);
+  touch-action: manipulation;
+}
+
+.item-slot:focus-visible,
+.item-slot--active {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 1px;
+}
+
+.item-slot--common {
+  border-color: var(--ui-border-strong);
+}
+
+.item-slot--uncommon {
+  border-color: var(--ui-success);
+}
+
+.item-slot--rare {
+  border-color: var(--ui-info);
+}
+
+.item-slot--epic {
+  border-color: var(--ui-accent);
+}
+
+.item-slot--locked {
+  border-style: dashed;
+  background: var(--ui-bg-sunken);
+  opacity: 0.65;
+}
+
+.item-slot__glyph {
+  font-size: var(--ui-text-md);
+  line-height: 1;
+}
+
+.item-slot__qty {
+  position: absolute;
+  right: 2px;
+  bottom: 1px;
+  font-size: var(--ui-text-3xs);
+  font-weight: 800;
+  line-height: 1;
+  padding: 1px 2px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-panel-scrim);
+  color: var(--ui-text);
+}
+
+.item-slot__bound {
+  position: absolute;
+  top: 1px;
+  left: 2px;
+  font-size: 9px;
+  line-height: 1;
+}
+
+.item-tooltip {
+  position: fixed;
+  width: max-content;
+  max-width: min(220px, 68vw);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  padding: var(--ui-space-2);
+  background: var(--ui-panel-raised);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-sm);
+  box-shadow: var(--ui-shadow);
+  z-index: var(--ui-z-tooltip);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-1);
+}
+
+.item-tooltip__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  font-size: var(--ui-text-xs);
+}
+
+.item-tooltip__tags {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  flex-wrap: wrap;
+}
+
+.item-tooltip__stats {
+  font-size: var(--ui-text-2xs);
+  color: var(--ui-text);
+}
+
+.item-tooltip__warn {
+  font-size: var(--ui-text-3xs);
+  color: var(--ui-danger);
+  font-weight: 600;
+}
+
+.item-tooltip__actions {
+  display: flex;
+  gap: var(--ui-space-1);
+  padding-top: var(--ui-space-0-5);
+}
+
+.item-tooltip__actions .ui-btn {
+  flex: 1 1 0;
+  min-height: var(--ui-touch-min);
+}
+
+.bank-mobile-tabs {
+  display: none;
+  gap: var(--ui-space-2);
+}
+
+.bank-mobile-tabs .ui-btn {
+  flex: 1 1 0;
+  min-height: var(--ui-touch-min);
+}
+
+.bank-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ui-space-2);
+  align-items: stretch;
+}
+
+.bank-pane {
+  min-height: min(
+    calc(
+      var(--ui-touch-min) * 5 + var(--ui-space-1-5) * 4 + var(--ui-space-5) +
+        var(--ui-space-3)
+    ),
+    48dvh
+  );
+}
+
+.bank-pane .item-grid {
+  min-height: min(
+    calc(var(--ui-touch-min) * 5 + var(--ui-space-1-5) * 4),
+    40dvh
+  );
+  max-height: min(46dvh, 360px);
+  align-content: start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: var(--ui-space-1);
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-border) var(--ui-bg);
+}
+
+.bank-pane .item-grid::-webkit-scrollbar {
+  width: var(--ui-space-2);
+}
+
+.bank-pane .item-grid::-webkit-scrollbar-track {
+  background: var(--ui-bg);
+  border-radius: var(--ui-radius-pill);
+}
+
+.bank-pane .item-grid::-webkit-scrollbar-thumb {
+  background: var(--ui-border);
+  border: var(--ui-space-0-5) solid var(--ui-bg);
+  border-radius: var(--ui-radius-pill);
+}
+
+.bank-pane .dialog-empty {
+  min-height: min(
+    calc(var(--ui-touch-min) * 5 + var(--ui-space-1-5) * 4),
+    40dvh
+  );
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 @media (max-width: 640px) {
-  .equip-mobile-tabs {
+  .equip-mobile-tabs,
+  .bank-mobile-tabs {
     display: flex;
   }
 
-  .equip-split {
+  .equip-split,
+  .bank-split {
     grid-template-columns: 1fr;
   }
 
-  .equip-split--mobile-equipped .equip-pane--bag {
-    display: none;
-  }
-
-  .equip-split--mobile-bag .equip-pane--equipped {
+  .equip-split--mobile-equipped .equip-pane--bag,
+  .equip-split--mobile-bag .equip-pane--equipped,
+  .bank-split--mobile-storage .bank-pane--bag,
+  .bank-split--mobile-bag .bank-pane--storage {
     display: none;
   }
 }

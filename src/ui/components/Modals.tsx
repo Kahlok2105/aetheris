@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { ITEM_DEFINITIONS } from '../../core/data/items';
 import {
-  ALL_EQUIP_SLOTS,
   M1_ACTIVE_EQUIP_SLOTS,
   type ActionResult,
   type AttributeStats,
@@ -9,9 +8,9 @@ import {
   type ItemDefinition,
   type ItemRarity,
 } from '../../core/models/types';
-import { getItemQuantity } from '../../core/systems/inventory';
 import type { UiBridge, UiSnapshot } from '../bridge/gameBridge';
 import { GameButton } from './GameButton';
+import { ItemGrid } from './ItemGrid';
 import { Modal } from './Modal';
 import { ProgressBar } from './ProgressBar';
 
@@ -91,17 +90,6 @@ const ATTR_LIST: Array<{ key: keyof AttributeStats; label: string; effect: strin
   { key: 'wisdom', label: 'Wisdom', effect: '+MP & CDR' },
 ];
 
-const STAT_KEYS: Array<{
-  key: 'attack' | 'defense' | 'maxHp' | 'maxMp' | 'moveSpeed';
-  label: string;
-}> = [
-  { key: 'attack', label: 'Atk' },
-  { key: 'defense', label: 'Def' },
-  { key: 'maxHp', label: 'HP' },
-  { key: 'maxMp', label: 'MP' },
-  { key: 'moveSpeed', label: 'Spd' },
-];
-
 function formatItemBonuses(def: ItemDefinition | null | undefined): string {
   if (!def) return '';
   const parts: string[] = [];
@@ -111,22 +99,6 @@ function formatItemBonuses(def: ItemDefinition | null | undefined): string {
   if (def.statBonuses?.maxMp) parts.push(`+${def.statBonuses.maxMp} MP`);
   if (def.statBonuses?.moveSpeed) parts.push(`+${Math.round(def.statBonuses.moveSpeed)} Spd`);
   return parts.join(', ');
-}
-
-function getEquipmentDeltas(
-  candidate: ItemDefinition,
-  equippedDef: ItemDefinition | null | undefined
-): Array<{ label: string; delta: number }> {
-  const deltas: Array<{ label: string; delta: number }> = [];
-  for (const { key, label } of STAT_KEYS) {
-    const nextVal = candidate.statBonuses?.[key] ?? 0;
-    const prevVal = equippedDef?.statBonuses?.[key] ?? 0;
-    const diff = Math.round(nextVal - prevVal);
-    if (diff !== 0) {
-      deltas.push({ label, delta: diff });
-    }
-  }
-  return deltas;
 }
 
 export function GameModals({
@@ -170,6 +142,60 @@ export function GameModals({
     ? ITEM_DEFINITIONS[pendingSellItem.defId]
     : undefined;
 
+  const renderSlotTooltip = (slotId: PaperdollSlotId) => {
+    if (inspectedSlot !== slotId) return null;
+    const isRealSlot = slotId !== 'offhand';
+    const isUnlocked =
+      isRealSlot && M1_ACTIVE_EQUIP_SLOTS.includes(slotId as EquipSlot);
+    const eq = isRealSlot
+      ? char.equipment[slotId as EquipSlot]
+      : undefined;
+    const def = eq ? ITEM_DEFINITIONS[eq.defId] : null;
+    const bonusText = formatItemBonuses(def);
+
+    const posClass =
+      slotId === 'head'
+        ? 'paperdoll-tooltip--below-center'
+        : slotId === 'necklace'
+          ? 'paperdoll-tooltip--below-left'
+          : slotId === 'top'
+            ? 'paperdoll-tooltip--below-right'
+            : slotId === 'earrings' || slotId === 'ring1' || slotId === 'ring2' || slotId === 'weapon'
+              ? 'paperdoll-tooltip--above-left'
+              : slotId === 'bottoms' || slotId === 'gloves' || slotId === 'cape' || slotId === 'offhand'
+                ? 'paperdoll-tooltip--above-right'
+                : 'paperdoll-tooltip--above-center';
+
+    return (
+      <div class={`paperdoll-tooltip ${posClass}`} role="tooltip">
+        <div class="paperdoll-tooltip__head">
+          <strong>{def ? def.name : SLOT_LABELS[slotId]}</strong>
+          {!isUnlocked ? (
+            <span class="paperdoll-slot__lock">M2+</span>
+          ) : def ? (
+            <span class={`rarity-pill rarity-pill--${def.rarity}`}>
+              {RARITY_LABELS[def.rarity]}
+            </span>
+          ) : (
+            <span class="text-muted text-small">Empty</span>
+          )}
+        </div>
+        <div class="paperdoll-tooltip__meta tabular-nums">
+          {!isUnlocked
+            ? `${SLOT_LABELS[slotId]} unlocks in M2+`
+            : def
+              ? `${SLOT_LABELS[slotId]}${bonusText ? ` · ${bonusText}` : ''}`
+              : `${SLOT_LABELS[slotId]} slot`}
+        </div>
+        {isUnlocked && def && (
+          <div class="paperdoll-tooltip__hint">
+            Click or double-tap to unequip
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const renderPaperdollSlot = (slotId: PaperdollSlotId) => {
     const isRealSlot = slotId !== 'offhand';
     const isUnlocked =
@@ -186,91 +212,52 @@ export function GameModals({
         : `${SLOT_LABELS[slotId]} slot — Empty`;
 
     return (
-      <button
-        key={slotId}
-        type="button"
-        class={`paperdoll-slot ${
-          !isUnlocked
-            ? 'paperdoll-slot--locked'
-            : def
-              ? `paperdoll-slot--filled paperdoll-slot--${def.rarity}`
-              : 'paperdoll-slot--empty'
-        }${isInspected ? ' paperdoll-slot--active' : ''}`}
-        aria-label={ariaLabel}
-        aria-disabled={!isUnlocked}
-        onPointerDown={(e) => {
-          setLastPointerType(e.pointerType || 'mouse');
-        }}
-        onMouseEnter={() => setInspectedSlot(slotId)}
-        onMouseLeave={() =>
-          setInspectedSlot((curr) => (curr === slotId ? null : curr))
-        }
-        onFocus={() => setInspectedSlot(slotId)}
-        onBlur={() =>
-          setInspectedSlot((curr) => (curr === slotId ? null : curr))
-        }
-        onClick={() => {
-          if (!isUnlocked || !eq) {
-            setInspectedSlot((curr) => (curr === slotId ? null : slotId));
-            return;
+      <div key={slotId} class="paperdoll-slot-wrap">
+        <button
+          type="button"
+          class={`paperdoll-slot ${
+            !isUnlocked
+              ? 'paperdoll-slot--locked'
+              : def
+                ? `paperdoll-slot--filled paperdoll-slot--${def.rarity}`
+                : 'paperdoll-slot--empty'
+          }${isInspected ? ' paperdoll-slot--active' : ''}`}
+          aria-label={ariaLabel}
+          aria-disabled={!isUnlocked}
+          onPointerDown={(e) => {
+            setLastPointerType(e.pointerType || 'mouse');
+          }}
+          onMouseEnter={() => setInspectedSlot(slotId)}
+          onMouseLeave={() =>
+            setInspectedSlot((curr) => (curr === slotId ? null : curr))
           }
-          if (lastPointerType === 'touch') {
-            if (inspectedSlot !== slotId) {
-              setInspectedSlot(slotId);
+          onFocus={() => setInspectedSlot(slotId)}
+          onBlur={() =>
+            setInspectedSlot((curr) => (curr === slotId ? null : curr))
+          }
+          onClick={() => {
+            if (!isUnlocked || !eq) {
+              setInspectedSlot((curr) => (curr === slotId ? null : slotId));
               return;
             }
-          }
-          const res = bridge.unequipSlot(slotId as EquipSlot);
-          setInspectedSlot(null);
-          onFeedback(res, `Unequipped ${def?.name ?? SLOT_LABELS[slotId]}.`);
-        }}
-      >
-        <span class="paperdoll-slot__glyph" aria-hidden="true">
-          {SLOT_GLYPHS[slotId]}
-        </span>
-        <span class="paperdoll-slot__label">{SLOT_SHORT_LABELS[slotId]}</span>
-        {!isUnlocked && <span class="paperdoll-slot__lock">M2+</span>}
-      </button>
-    );
-  };
-
-  const renderInspectedTooltip = () => {
-    if (!inspectedSlot) return null;
-    const isRealSlot = inspectedSlot !== 'offhand';
-    const isUnlocked =
-      isRealSlot && M1_ACTIVE_EQUIP_SLOTS.includes(inspectedSlot as EquipSlot);
-    const eq = isRealSlot
-      ? char.equipment[inspectedSlot as EquipSlot]
-      : undefined;
-    const def = eq ? ITEM_DEFINITIONS[eq.defId] : null;
-    const bonusText = formatItemBonuses(def);
-
-    return (
-      <div class="paperdoll-tooltip" role="tooltip">
-        <div class="paperdoll-tooltip__head">
-          <strong>{def ? def.name : SLOT_LABELS[inspectedSlot]}</strong>
-          {!isUnlocked ? (
-            <span class="paperdoll-slot__lock">M2+</span>
-          ) : def ? (
-            <span class={`rarity-pill rarity-pill--${def.rarity}`}>
-              {RARITY_LABELS[def.rarity]}
-            </span>
-          ) : (
-            <span class="text-muted text-small">Empty</span>
-          )}
-        </div>
-        <div class="paperdoll-tooltip__meta tabular-nums">
-          {!isUnlocked
-            ? `${SLOT_LABELS[inspectedSlot]} unlocks in M2+`
-            : def
-              ? `${SLOT_LABELS[inspectedSlot]}${bonusText ? ` · ${bonusText}` : ''}`
-              : `${SLOT_LABELS[inspectedSlot]} slot`}
-        </div>
-        {isUnlocked && def && (
-          <div class="paperdoll-tooltip__hint">
-            Click or double-tap to unequip
-          </div>
-        )}
+            if (lastPointerType === 'touch') {
+              if (inspectedSlot !== slotId) {
+                setInspectedSlot(slotId);
+                return;
+              }
+            }
+            const res = bridge.unequipSlot(slotId as EquipSlot);
+            setInspectedSlot(null);
+            onFeedback(res, `Unequipped ${def?.name ?? SLOT_LABELS[slotId]}.`);
+          }}
+        >
+          <span class="paperdoll-slot__glyph" aria-hidden="true">
+            {SLOT_GLYPHS[slotId]}
+          </span>
+          <span class="paperdoll-slot__label">{SLOT_SHORT_LABELS[slotId]}</span>
+          {!isUnlocked && <span class="paperdoll-slot__lock">M2+</span>}
+        </button>
+        {renderSlotTooltip(slotId)}
       </div>
     );
   };
@@ -543,7 +530,7 @@ export function GameModals({
               aria-selected={mobilePane === 'equipped'}
               onClick={() => setMobilePane('equipped')}
             >
-              Equipped ({M1_ACTIVE_EQUIP_SLOTS.length}/{ALL_EQUIP_SLOTS.length})
+              Equipped ({M1_ACTIVE_EQUIP_SLOTS.length}/12)
             </GameButton>
             <GameButton
               size="sm"
@@ -595,8 +582,6 @@ export function GameModals({
                     {PAPERDOLL_BOTTOM.map(renderPaperdollSlot)}
                   </div>
                 </div>
-
-                {renderInspectedTooltip()}
               </div>
             </div>
 
@@ -607,118 +592,24 @@ export function GameModals({
                   {char.bag.length}/40
                 </span>
               </div>
-              <div class="dialog-list">
-                {char.bag.length === 0 && (
-                  <span class="dialog-empty">Bag is empty</span>
-                )}
-                {char.bag.map((item) => {
-                  const def = ITEM_DEFINITIONS[item.defId];
-                  const bonusText = formatItemBonuses(def);
-                  const qty = getItemQuantity(item);
-                  const isPotion =
-                    def?.category === 'consumable' &&
-                    def?.consumableSubtype === 'potion';
-                  const equippedInSlot = def?.slot
-                    ? char.equipment[def.slot]
-                    : undefined;
-                  const equippedDef = equippedInSlot
-                    ? ITEM_DEFINITIONS[equippedInSlot.defId]
-                    : undefined;
-                  const deltas =
-                    def?.category === 'equipment'
-                      ? getEquipmentDeltas(def, equippedDef)
-                      : [];
-                  const tradeOffText = [bonusText, def?.description]
-                    .filter(Boolean)
-                    .join(' — ');
-
-                  return (
-                    <div
-                      class={`dialog-row bag-item-row ${
-                        def?.rarity ? `bag-item-row--${def.rarity}` : ''
-                      }`}
-                      key={item.uid}
-                      title={
-                        tradeOffText
-                          ? `${def?.name ?? item.defId} — ${tradeOffText}`
-                          : undefined
-                      }
-                    >
-                      <div class="dialog-row__main">
-                        <div class="dialog-row__title">
-                          <strong>
-                            {def?.name ?? item.defId}
-                            {qty > 1 ? ` x${qty}` : ''}
-                          </strong>
-                          {def?.rarity && (
-                            <span class={`rarity-pill rarity-pill--${def.rarity}`}>
-                              {RARITY_LABELS[def.rarity]}
-                            </span>
-                          )}
-                          <span
-                            class={`tag ${item.tradable ? 'tag-tradable' : 'tag-bound'}`}
-                          >
-                            {item.tradable ? 'Tradable' : 'Bound'}
-                          </span>
-                        </div>
-
-                        {deltas.length > 0 && (
-                          <div class="stat-delta-row tabular-nums">
-                            {deltas.map((d) => (
-                              <span
-                                key={d.label}
-                                class={`stat-delta ${
-                                  d.delta > 0 ? 'stat-delta--pos' : 'stat-delta--neg'
-                                }`}
-                              >
-                                {d.delta > 0 ? `+${d.delta}` : d.delta} {d.label}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-
-                        {(bonusText || def?.sellValue !== undefined) && (
-                          <div class="dialog-row__meta tabular-nums">
-                            {bonusText ? `${bonusText} · ` : ''}
-                            Sell: {def?.sellValue ?? 0}g
-                          </div>
-                        )}
-                      </div>
-
-                      <div class="row-actions bag-item-actions">
-                        {def?.category === 'equipment' && (
-                          <GameButton
-                            variant="primary"
-                            size="sm"
-                            onClick={() => {
-                              const res = bridge.equipItem(item.uid);
-                              onFeedback(res, `Equipped ${def.name}.`);
-                            }}
-                          >
-                            Equip
-                          </GameButton>
-                        )}
-                        {isPotion && (
-                          <GameButton
-                            variant="primary"
-                            size="sm"
-                            onClick={() => setPendingPotionUid(item.uid)}
-                          >
-                            Equip
-                          </GameButton>
-                        )}
-                        <GameButton
-                          variant="danger"
-                          size="sm"
-                          onClick={() => setPendingSellUid(item.uid)}
-                        >
-                          Sell
-                        </GameButton>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <ItemGrid
+                items={char.bag}
+                mode="equipment"
+                equippedBySlot={char.equipment}
+                emptyText="Bag is empty"
+                onEquip={(item, def) => {
+                  if (def.category === 'equipment') {
+                    const res = bridge.equipItem(item.uid);
+                    onFeedback(res, `Equipped ${def.name}.`);
+                  } else if (
+                    def.category === 'consumable' &&
+                    def.consumableSubtype === 'potion'
+                  ) {
+                    setPendingPotionUid(item.uid);
+                  }
+                }}
+                onSell={(item) => setPendingSellUid(item.uid)}
+              />
             </div>
           </div>
         </>

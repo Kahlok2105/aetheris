@@ -120,6 +120,8 @@ export const MONSTER_DEFINITIONS: Record<string, MonsterDef> = {
     height: 28,
     dropTable: [
       { itemId: 'mat_slime_gel', chance: 0.45 },
+      { itemId: 'eq_sweaty_headband', chance: 0.08 },
+      { itemId: 'wpn_rusty_sword', chance: 0.06 },
       { itemId: 'eq_leather_cap', chance: 0.06 },
       { itemId: 'eq_copper_ring', chance: 0.04 },
     ],
@@ -138,6 +140,7 @@ export const MONSTER_DEFINITIONS: Record<string, MonsterDef> = {
     width: 38,
     height: 42,
     dropTable: [
+      { itemId: 'eq_leather_guards', chance: 0.07 },
       { itemId: 'eq_linen_tunic', chance: 0.06 },
       { itemId: 'eq_work_gloves', chance: 0.05 },
       { itemId: 'eq_swift_boots', chance: 0.04 },

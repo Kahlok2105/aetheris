@@ -25,7 +25,9 @@ import {
   equipItemFromBag,
   getBagItemCountByDefId,
   sellBagItem,
+  transferBagItemToBank,
   unequipSlotToBag,
+  withdrawBankItemToBag,
 } from '../../core/systems/inventory';
 import { allocateAttribute } from '../../core/systems/progression';
 import {
@@ -79,6 +81,8 @@ export interface UiBridge {
   equipPotionToHotbar?(uid: string, slotIndex: number): ActionResult;
   unequipSlot(slot: EquipSlot): ActionResult;
   sellItem(uid: string, quantity?: number): ActionResult;
+  depositToBank?(uid: string): ActionResult;
+  withdrawFromBank?(uid: string): ActionResult;
   buyItem?(defId: string, quantity?: number): ActionResult;
   acceptQuest?(questId: string): ActionResult;
   turnInQuest?(questId: string): ActionResult;
@@ -288,6 +292,22 @@ export function createGameBridge(
       }
       store.notify();
       return { ok: true };
+    },
+
+    depositToBank(uid: string): ActionResult {
+      const account = store.getState();
+      const char = store.getActiveCharacter();
+      const res = transferBagItemToBank(account, char, uid);
+      if (res.ok) store.notify();
+      return res;
+    },
+
+    withdrawFromBank(uid: string): ActionResult {
+      const account = store.getState();
+      const char = store.getActiveCharacter();
+      const res = withdrawBankItemToBag(account, char, uid);
+      if (res.ok) store.notify();
+      return res;
     },
 
     buyItem(defId: string, quantity = 1): ActionResult {
