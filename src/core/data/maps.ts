@@ -123,6 +123,7 @@ export const MONSTER_DEFINITIONS: Record<string, MonsterDef> = {
       { itemId: 'eq_sweaty_headband', chance: 0.08 },
       { itemId: 'wpn_rusty_sword', chance: 0.06 },
       { itemId: 'eq_leather_cap', chance: 0.06 },
+      { itemId: 'eq_oak_buckler', chance: 0.06 },
       { itemId: 'eq_copper_ring', chance: 0.04 },
     ],
   },
@@ -547,6 +548,7 @@ export const IDLE_ZONES: IdleZoneConfig[] = [
     materialRewards: [{ itemId: 'mat_slime_gel', perMinute: 0.9 }],
     itemDropTable: [
       { itemId: 'eq_leather_cap', chancePerMinute: 0.04 },
+      { itemId: 'eq_oak_buckler', chancePerMinute: 0.03 },
       { itemId: 'eq_work_gloves', chancePerMinute: 0.03 },
       { itemId: 'eq_amber_ring', chancePerMinute: 0.02 },
     ],

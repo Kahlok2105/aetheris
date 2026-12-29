@@ -75,6 +75,8 @@ function getItemGlyph(def: ItemDefinition | undefined): string {
     switch (def.slot) {
       case 'weapon':
         return '⚔';
+      case 'offhand':
+        return '🛡';
       case 'head':
         return '⌃';
       case 'top':

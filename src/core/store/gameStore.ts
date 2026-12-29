@@ -1,10 +1,13 @@
 import { CLASS_CONFIGS } from '../data/classes';
-import type {
-  AccountState,
-  CharacterState,
-  ClassId,
-  IdleActivityType,
-  OfflineReport,
+import {
+  ALL_EQUIP_SLOTS,
+  type AccountState,
+  type CharacterState,
+  type ClassId,
+  type EquipSlot,
+  type IdleActivityType,
+  type ItemInstance,
+  type OfflineReport,
 } from '../models/types';
 import { simulateOfflineProgress } from '../systems/idleSimulator';
 import { createItemInstance } from '../systems/inventory';
@@ -105,6 +108,21 @@ export function deserializeAccount(raw: string): AccountState | null {
     const first = parsed.characters[0];
     if (!first.attributes || typeof first.attributes.strength !== 'number') {
       return null;
+    }
+    // Normalize older saves: keep known equipment slots (offhand is optional),
+    // drop unknown slot keys, and default missing containers instead of crashing.
+    for (const ch of parsed.characters) {
+      if (!ch || typeof ch !== 'object') return null;
+      const normalized: Partial<Record<EquipSlot, ItemInstance>> = {};
+      const rawEquipment = ch.equipment;
+      if (rawEquipment && typeof rawEquipment === 'object') {
+        for (const slot of ALL_EQUIP_SLOTS) {
+          const item = rawEquipment[slot];
+          if (item) normalized[slot] = item;
+        }
+      }
+      ch.equipment = normalized;
+      if (!Array.isArray(ch.bag)) ch.bag = [];
     }
     return parsed;
   } catch {

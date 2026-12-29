@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { SKILL_DEFINITIONS } from '../data/classes';
 import { ITEM_DEFINITIONS } from '../data/items';
-import { MAP_DEFINITIONS, MONSTER_DEFINITIONS } from '../data/maps';
+import { IDLE_ZONES, MAP_DEFINITIONS, MONSTER_DEFINITIONS } from '../data/maps';
 import { ALL_EQUIP_SLOTS, M1_ACTIVE_EQUIP_SLOTS } from '../models/types';
-import { createCharacter, createInitialAccount } from '../store/gameStore';
+import {
+  createCharacter,
+  createInitialAccount,
+  deserializeAccount,
+  serializeAccount,
+} from '../store/gameStore';
 import {
   CombatStateMachine,
   selectBasicAttackTarget,
@@ -128,8 +133,9 @@ describe('Core RPG & Combat Systems (M0/M1)', () => {
     expect(fsm.state).toBe('Hitstun');
   });
 
-  it('supports 11-slot architecture while enforcing 4 active slots in M1 and tradable bank rules', () => {
-    expect(ALL_EQUIP_SLOTS).toHaveLength(11);
+  it('supports 12-slot architecture while enforcing 4 active slots in M1 and tradable bank rules', () => {
+    expect(ALL_EQUIP_SLOTS).toHaveLength(12);
+    expect(ALL_EQUIP_SLOTS).toContain('offhand');
     expect(M1_ACTIVE_EQUIP_SLOTS).toHaveLength(4);
 
     const account = createInitialAccount(1000);
@@ -307,5 +313,60 @@ describe('Core RPG & Combat Systems (M0/M1)', () => {
     expect(sellBagItem(account, hero, headband.uid, 1)).toBe(6);
     expect(sellBagItem(account, hero, sword.uid, 1)).toBe(8);
     expect(sellBagItem(account, hero, guards.uid, 1)).toBe(9);
+  });
+
+  it('supports offhand equip/unequip, stat aggregation, and legacy save normalization', () => {
+    const bucklerDef = ITEM_DEFINITIONS.eq_oak_buckler;
+    expect(bucklerDef.slot).toBe('offhand');
+    expect(bucklerDef.visualKey).toBe('oak-buckler');
+    expect(bucklerDef.tradable).toBe(true);
+    expect(bucklerDef.buyValue).toBe(20);
+    expect(bucklerDef.sellValue).toBe(8);
+
+    expect(
+      MONSTER_DEFINITIONS.meadow_slime.dropTable.some(
+        (d) => d.itemId === 'eq_oak_buckler'
+      )
+    ).toBe(true);
+    expect(
+      IDLE_ZONES.find((z) => z.id === 'idle_meadow_hunt')?.itemDropTable.some(
+        (d) => d.itemId === 'eq_oak_buckler'
+      )
+    ).toBe(true);
+
+    const account = createInitialAccount(5000);
+    const hero = account.characters[0];
+    resetFromTutorial(hero);
+    account.gold = 100;
+    const before = computeCharacterStats(hero);
+
+    expect(buyShopItem(account, hero, 'eq_oak_buckler', 1).ok).toBe(true);
+    expect(account.gold).toBe(80);
+    const buckler = hero.bag.find((i) => i.defId === 'eq_oak_buckler')!;
+    expect(equipItemFromBag(hero, buckler.uid).ok).toBe(true);
+    expect(hero.equipment.offhand?.uid).toBe(buckler.uid);
+
+    const withOffhand = computeCharacterStats(hero);
+    expect(withOffhand.defense).toBe(before.defense + 2);
+
+    const roundTrip = deserializeAccount(serializeAccount(account));
+    expect(roundTrip?.characters[0].equipment.offhand?.uid).toBe(buckler.uid);
+
+    expect(unequipSlotToBag(hero, 'offhand').ok).toBe(true);
+    expect(hero.equipment.offhand).toBeUndefined();
+    expect(computeCharacterStats(hero).defense).toBe(before.defense);
+    expect(sellBagItem(account, hero, buckler.uid, 1)).toBe(8);
+    expect(account.gold).toBe(88);
+
+    // Older saves without offhand (or with unknown slot keys) stay loadable.
+    const legacy = JSON.parse(serializeAccount(account));
+    delete legacy.characters[0].equipment.offhand;
+    legacy.characters[0].equipment.mystery_slot = buckler;
+    const loadedLegacy = deserializeAccount(JSON.stringify(legacy));
+    expect(loadedLegacy).not.toBeNull();
+    expect(loadedLegacy?.characters[0].equipment.offhand).toBeUndefined();
+    expect(
+      (loadedLegacy?.characters[0].equipment as Record<string, unknown>).mystery_slot
+    ).toBeUndefined();
   });
 });

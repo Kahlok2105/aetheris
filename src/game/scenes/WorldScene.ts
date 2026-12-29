@@ -33,8 +33,23 @@ import {
   calculateDamage,
   computeCharacterStats,
 } from '../../core/systems/stats';
+import {
+  DEFAULT_EQUIPMENT_ANCHORS,
+  EQUIPMENT_VISUALS,
+  getEquipDebugEnabled,
+  resolveEquipmentVisual,
+  type EquipAnchorSlot,
+  type EquipmentVisualEntry,
+} from '../equipmentVisuals';
 import { sharedInput } from '../input/InputManager';
 import { getRenderPixelRatio } from '../renderScale';
+
+const EQUIP_ANCHOR_SLOTS: readonly EquipAnchorSlot[] = [
+  'hat',
+  'weapon',
+  'gloves',
+  'offhand',
+];
 
 interface LiveMonster {
   id: string;
@@ -67,6 +82,12 @@ export class WorldScene extends Phaser.Scene {
   private player!: Phaser.GameObjects.Container;
   private playerRig!: Phaser.GameObjects.Container;
   private playerBaseSprite!: Phaser.GameObjects.Sprite;
+  private equipmentLayers!: Record<EquipAnchorSlot, Phaser.GameObjects.Image>;
+  private equipmentDebugGraphics!: Phaser.GameObjects.Graphics;
+  private equipmentDebug = false;
+  private playerBaseY = 0;
+  private playerBobOffset = 0;
+  private equipmentLayerBaseY = new Map<Phaser.GameObjects.Image, number>();
   private playerIdleTween?: Phaser.Tweens.Tween;
   private townBgTile?: Phaser.GameObjects.TileSprite;
   private spriteBottomPadCache = new Map<string, number>();
@@ -101,11 +122,22 @@ export class WorldScene extends Phaser.Scene {
     this.load.image('npc_blacksmith_kael', 'assets/sprites/npc_blacksmith_kael_64x64.png');
     this.load.image('npc_keeper_mira', 'assets/sprites/npc_keeper_mir_64x64.png');
     this.load.image('maple_grove_bg', 'assets/backgrounds/maple_grove_bg.png');
+    for (const visual of Object.values(EQUIPMENT_VISUALS)) {
+      this.load.image(visual.textureKey, visual.assetPath);
+    }
   }
 
   create(): void {
     sharedInput.attachScene(this);
     this.generateTextures();
+    this.equipmentDebug = getEquipDebugEnabled();
+    for (const visual of Object.values(EQUIPMENT_VISUALS)) {
+      if (this.textures.exists(visual.textureKey)) {
+        this.textures
+          .get(visual.textureKey)
+          .setFilter(Phaser.Textures.FilterMode.NEAREST);
+      }
+    }
     // Canvas backing pixels are multiplied by dpr, so zoom the camera by dpr to
     // keep the same world view in CSS pixels.
     this.cameras.main.setZoom(getRenderPixelRatio());
@@ -122,6 +154,7 @@ export class WorldScene extends Phaser.Scene {
         this.combatFsm = new CombatStateMachine();
         this.loadMap(curr.currentMapId);
       } else if (this.player) {
+        this.syncEquipmentVisuals();
         this.refreshNpcMarkers();
       }
     });
@@ -476,23 +509,48 @@ export class WorldScene extends Phaser.Scene {
       .setOrigin(0.5, 1);
     this.playerRig.add(this.playerBaseSprite);
 
-    // Future paper-doll layer hooks (anchored relative to feet in playerRig):
-    // - hatAnchor:    child layer above head (y ~ -52)
-    // - weaponAnchor: child layer in main hand (x ~ 14, y ~ -22)
-    // - offhandAnchor: child layer in off hand (x ~ -14, y ~ -22)
+    // Paper-doll layers. Anchors and offsets live in equipmentVisuals.ts.
+    // playerRig.scaleX mirrors for left-facing, so children stay unflipped
+    // with their right-facing angles; no double-flip is applied.
+    const makeEquipmentLayer = (depthOffset: number) => {
+      const layer = this.add.image(0, 0, '__DEFAULT');
+      layer.setVisible(false);
+      layer.setFlipX(false);
+      layer.setDepth(depthOffset);
+      return layer;
+    };
+    this.equipmentLayers = {
+      hat: makeEquipmentLayer(DEFAULT_EQUIPMENT_ANCHORS.hat.depthOffset),
+      weapon: makeEquipmentLayer(DEFAULT_EQUIPMENT_ANCHORS.weapon.depthOffset),
+      gloves: makeEquipmentLayer(DEFAULT_EQUIPMENT_ANCHORS.gloves.depthOffset),
+      offhand: makeEquipmentLayer(DEFAULT_EQUIPMENT_ANCHORS.offhand.depthOffset),
+    };
+    this.equipmentLayerBaseY.clear();
+    for (const slot of EQUIP_ANCHOR_SLOTS) {
+      this.playerRig.add(this.equipmentLayers[slot]);
+    }
+    this.equipmentDebugGraphics = this.add.graphics();
+    this.equipmentDebugGraphics.setDepth(100);
+    this.playerRig.add(this.equipmentDebugGraphics);
 
     this.player.add(this.playerRig);
     this.playerRig.setScale(this.facing < 0 ? -1 : 1, 1);
 
+    this.playerBaseY = playerBottomPad;
+    this.playerBobOffset = 0;
+    this.playerBaseSprite.y = this.playerBaseY;
     this.playerIdleTween?.stop();
     this.playerIdleTween = this.tweens.add({
-      targets: this.playerBaseSprite,
-      y: playerBottomPad - 1.5,
+      targets: this,
+      playerBobOffset: 1.5,
       duration: 650,
       ease: 'Sine.easeInOut',
       yoyo: true,
       repeat: -1,
+      onUpdate: () => this.applyIdleBob(),
     });
+
+    this.syncEquipmentVisuals();
 
     this.physics.add.collider(
       this.player,
@@ -518,6 +576,86 @@ export class WorldScene extends Phaser.Scene {
       if (!def) return;
       this.spawnMonster(`mob_${idx}`, def, sp.x, sp.y, sp.patrolRadius);
     });
+  }
+
+  private applyIdleBob(): void {
+    if (!this.playerBaseSprite || !this.equipmentLayers) return;
+    this.playerBaseSprite.y = this.playerBaseY - this.playerBobOffset;
+    for (const slot of EQUIP_ANCHOR_SLOTS) {
+      const layer = this.equipmentLayers[slot];
+      const baseY = this.equipmentLayerBaseY.get(layer);
+      if (baseY !== undefined) {
+        layer.y = baseY - this.playerBobOffset;
+      }
+    }
+  }
+
+  private syncEquipmentVisuals(): void {
+    if (!this.playerRig || !this.equipmentLayers || !this.store) return;
+    const char = this.store.getActiveCharacter();
+    const activeVisuals: Partial<Record<EquipAnchorSlot, EquipmentVisualEntry>> = {};
+    for (const item of Object.values(char.equipment)) {
+      if (!item) continue;
+      const def = ITEM_DEFINITIONS[item.defId];
+      const visual = resolveEquipmentVisual(item.defId, def?.visualKey);
+      if (visual) {
+        activeVisuals[visual.slot] = visual;
+      }
+    }
+
+    for (const slot of EQUIP_ANCHOR_SLOTS) {
+      const layer = this.equipmentLayers[slot];
+      const visual = activeVisuals[slot];
+      const fallback = DEFAULT_EQUIPMENT_ANCHORS[slot];
+      if (visual && this.textures.exists(visual.textureKey)) {
+        this.textures
+          .get(visual.textureKey)
+          .setFilter(Phaser.Textures.FilterMode.NEAREST);
+        layer.setTexture(visual.textureKey);
+        layer.setOrigin(visual.originX, visual.originY);
+        layer.setAngle(visual.angle);
+        layer.setFlipX(false);
+        layer.setScale(visual.scaleX, visual.scaleY);
+        layer.setDepth(visual.depthOffset);
+        layer.setPosition(visual.offsetX, visual.offsetY);
+        layer.setVisible(true);
+        this.equipmentLayerBaseY.set(layer, visual.offsetY);
+      } else {
+        layer.setVisible(false);
+        layer.setTexture('__DEFAULT');
+        layer.setOrigin(fallback.originX, fallback.originY);
+        layer.setAngle(fallback.angle);
+        layer.setFlipX(false);
+        layer.setScale(fallback.scaleX, fallback.scaleY);
+        layer.setDepth(fallback.depthOffset);
+        layer.setPosition(0, 0);
+        this.equipmentLayerBaseY.set(layer, 0);
+      }
+    }
+
+    // Containers draw children in list order, not by depth, so sort once per sync.
+    this.playerRig.sort('depth');
+    this.drawEquipmentDebug(activeVisuals);
+    this.applyIdleBob();
+  }
+
+  private drawEquipmentDebug(
+    activeVisuals: Partial<Record<EquipAnchorSlot, EquipmentVisualEntry>>
+  ): void {
+    const g = this.equipmentDebugGraphics;
+    if (!g) return;
+    g.clear();
+    if (!this.equipmentDebug) return;
+    g.lineStyle(1, 0xff2bd6, 1);
+    for (const slot of EQUIP_ANCHOR_SLOTS) {
+      const visual = activeVisuals[slot];
+      if (!visual) continue;
+      const x = visual.offsetX;
+      const y = visual.offsetY;
+      g.lineBetween(x - 5, y, x + 5, y);
+      g.lineBetween(x, y - 5, x, y + 5);
+      g.strokeCircle(x, y, 2.5);
+    }
   }
 
   private spawnMonster(

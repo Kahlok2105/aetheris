@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { ITEM_DEFINITIONS } from '../../core/data/items';
 import {
-  M1_ACTIVE_EQUIP_SLOTS,
+  ALL_EQUIP_SLOTS,
   type ActionResult,
   type AttributeStats,
   type EquipSlot,
@@ -16,7 +16,7 @@ import { ProgressBar } from './ProgressBar';
 
 export type ModalTab = 'none' | 'character' | 'inventory';
 type MobileEquipPane = 'equipped' | 'bag';
-type PaperdollSlotId = EquipSlot | 'offhand';
+type PaperdollSlotId = EquipSlot;
 
 interface ModalProps {
   tab: ModalTab;
@@ -144,12 +144,7 @@ export function GameModals({
 
   const renderSlotTooltip = (slotId: PaperdollSlotId) => {
     if (inspectedSlot !== slotId) return null;
-    const isRealSlot = slotId !== 'offhand';
-    const isUnlocked =
-      isRealSlot && M1_ACTIVE_EQUIP_SLOTS.includes(slotId as EquipSlot);
-    const eq = isRealSlot
-      ? char.equipment[slotId as EquipSlot]
-      : undefined;
+    const eq = char.equipment[slotId];
     const def = eq ? ITEM_DEFINITIONS[eq.defId] : null;
     const bonusText = formatItemBonuses(def);
 
@@ -170,9 +165,7 @@ export function GameModals({
       <div class={`paperdoll-tooltip ${posClass}`} role="tooltip">
         <div class="paperdoll-tooltip__head">
           <strong>{def ? def.name : SLOT_LABELS[slotId]}</strong>
-          {!isUnlocked ? (
-            <span class="paperdoll-slot__lock">M2+</span>
-          ) : def ? (
+          {def ? (
             <span class={`rarity-pill rarity-pill--${def.rarity}`}>
               {RARITY_LABELS[def.rarity]}
             </span>
@@ -181,13 +174,11 @@ export function GameModals({
           )}
         </div>
         <div class="paperdoll-tooltip__meta tabular-nums">
-          {!isUnlocked
-            ? `${SLOT_LABELS[slotId]} unlocks in M2+`
-            : def
-              ? `${SLOT_LABELS[slotId]}${bonusText ? ` · ${bonusText}` : ''}`
-              : `${SLOT_LABELS[slotId]} slot`}
+          {def
+            ? `${SLOT_LABELS[slotId]}${bonusText ? ` · ${bonusText}` : ''}`
+            : `${SLOT_LABELS[slotId]} slot`}
         </div>
-        {isUnlocked && def && (
+        {def && (
           <div class="paperdoll-tooltip__hint">
             Click or double-tap to unequip
           </div>
@@ -197,33 +188,25 @@ export function GameModals({
   };
 
   const renderPaperdollSlot = (slotId: PaperdollSlotId) => {
-    const isRealSlot = slotId !== 'offhand';
-    const isUnlocked =
-      isRealSlot && M1_ACTIVE_EQUIP_SLOTS.includes(slotId as EquipSlot);
-    const eq = isRealSlot ? char.equipment[slotId as EquipSlot] : undefined;
+    const eq = char.equipment[slotId];
     const def = eq ? ITEM_DEFINITIONS[eq.defId] : null;
     const bonusText = formatItemBonuses(def);
     const isInspected = inspectedSlot === slotId;
 
-    const ariaLabel = !isUnlocked
-      ? `${SLOT_LABELS[slotId]} slot — Unlocks in M2+`
-      : def
-        ? `${def.name} (${RARITY_LABELS[def.rarity]}) — ${SLOT_LABELS[slotId]}${bonusText ? `. ${bonusText}` : ''}. Click or double-tap to unequip.`
-        : `${SLOT_LABELS[slotId]} slot — Empty`;
+    const ariaLabel = def
+      ? `${def.name} (${RARITY_LABELS[def.rarity]}) — ${SLOT_LABELS[slotId]}${bonusText ? `. ${bonusText}` : ''}. Click or double-tap to unequip.`
+      : `${SLOT_LABELS[slotId]} slot — Empty`;
 
     return (
       <div key={slotId} class="paperdoll-slot-wrap">
         <button
           type="button"
           class={`paperdoll-slot ${
-            !isUnlocked
-              ? 'paperdoll-slot--locked'
-              : def
-                ? `paperdoll-slot--filled paperdoll-slot--${def.rarity}`
-                : 'paperdoll-slot--empty'
+            def
+              ? `paperdoll-slot--filled paperdoll-slot--${def.rarity}`
+              : 'paperdoll-slot--empty'
           }${isInspected ? ' paperdoll-slot--active' : ''}`}
           aria-label={ariaLabel}
-          aria-disabled={!isUnlocked}
           onPointerDown={(e) => {
             setLastPointerType(e.pointerType || 'mouse');
           }}
@@ -236,7 +219,7 @@ export function GameModals({
             setInspectedSlot((curr) => (curr === slotId ? null : curr))
           }
           onClick={() => {
-            if (!isUnlocked || !eq) {
+            if (!eq) {
               setInspectedSlot((curr) => (curr === slotId ? null : slotId));
               return;
             }
@@ -246,7 +229,7 @@ export function GameModals({
                 return;
               }
             }
-            const res = bridge.unequipSlot(slotId as EquipSlot);
+            const res = bridge.unequipSlot(slotId);
             setInspectedSlot(null);
             onFeedback(res, `Unequipped ${def?.name ?? SLOT_LABELS[slotId]}.`);
           }}
@@ -255,7 +238,6 @@ export function GameModals({
             {SLOT_GLYPHS[slotId]}
           </span>
           <span class="paperdoll-slot__label">{SLOT_SHORT_LABELS[slotId]}</span>
-          {!isUnlocked && <span class="paperdoll-slot__lock">M2+</span>}
         </button>
         {renderSlotTooltip(slotId)}
       </div>
@@ -530,7 +512,7 @@ export function GameModals({
               aria-selected={mobilePane === 'equipped'}
               onClick={() => setMobilePane('equipped')}
             >
-              Equipped ({M1_ACTIVE_EQUIP_SLOTS.length}/12)
+              Equipped ({ALL_EQUIP_SLOTS.length}/12)
             </GameButton>
             <GameButton
               size="sm"
@@ -548,7 +530,7 @@ export function GameModals({
               <div class="dialog-toolbar">
                 <strong>Equipped Paper-Doll</strong>
                 <span class="dialog-row__meta tabular-nums">
-                  {M1_ACTIVE_EQUIP_SLOTS.length}/12 slots
+                  {ALL_EQUIP_SLOTS.length}/12 slots
                 </span>
               </div>
 

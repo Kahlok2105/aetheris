@@ -44,6 +44,7 @@ const BLACKSMITH_STOCK_IDS = [
   'eq_leather_cap',
   'eq_linen_tunic',
   'eq_leather_guards',
+  'eq_oak_buckler',
   'eq_swift_boots',
 ] as const;
 

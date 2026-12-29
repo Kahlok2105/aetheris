@@ -2,7 +2,6 @@ import { CLASS_CONFIGS, JOB_DEFINITIONS, SKILL_DEFINITIONS } from '../../core/da
 import { ITEM_DEFINITIONS } from '../../core/data/items';
 import { MAP_DEFINITIONS } from '../../core/data/maps';
 import {
-  M1_ACTIVE_EQUIP_SLOTS,
   type AccountState,
   type ActionResult,
   type AttributeStats,
@@ -264,7 +263,7 @@ export function createGameBridge(
 
     equipItem(uid: string): ActionResult {
       const char = store.getActiveCharacter();
-      const res = equipItemFromBag(char, uid, undefined, M1_ACTIVE_EQUIP_SLOTS);
+      const res = equipItemFromBag(char, uid);
       if (res.ok) store.notify();
       return res;
     },

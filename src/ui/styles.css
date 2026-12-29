@@ -1379,16 +1379,6 @@ body,
   box-shadow: none;
 }
 
-.paperdoll-slot--locked {
-  border-width: 1px;
-  border-style: dashed;
-  border-color: var(--ui-border);
-  background: var(--ui-bg-sunken);
-  box-shadow: none;
-  opacity: 0.72;
-  cursor: default;
-}
-
 .paperdoll-slot--common {
   border-color: var(--ui-border-strong);
 }
@@ -1420,17 +1410,6 @@ body,
 
 .paperdoll-slot--filled .paperdoll-slot__label {
   color: var(--ui-text);
-}
-
-.paperdoll-slot__lock {
-  font-size: 9px;
-  font-weight: 800;
-  line-height: 1;
-  padding: 1px var(--ui-space-1);
-  border: 1px dashed var(--ui-border-strong);
-  border-radius: var(--ui-radius-sm);
-  color: var(--ui-text-muted);
-  background: var(--ui-panel-raised);
 }
 
 .paperdoll-slot-wrap {

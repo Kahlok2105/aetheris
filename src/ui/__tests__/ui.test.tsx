@@ -413,6 +413,7 @@ describe('M1 HUD & Modal Integration', () => {
       />
     );
     expect(screen.getByText('Sell Equipment (Equipment Only)')).toBeTruthy();
+    expect(screen.getByText('Oak Buckler')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Upgrade with Scrolls' }));
     expect(screen.getByText('Item Upgrade Forge (Placeholder)')).toBeTruthy();
 
@@ -441,6 +442,7 @@ describe('M1 HUD & Modal Integration', () => {
     const char = store.getActiveCharacter();
     // Add a stronger cap to inspect stat deltas against the equipped Traveler Cap
     addItemToBag(char, createItemInstance('eq_leather_cap', Date.now(), 1));
+    char.equipment.offhand = createItemInstance('eq_oak_buckler', Date.now(), 1);
     const { bridge, spies } = createMockBridge({ character: char });
 
     render(<App bridge={bridge} />);
@@ -448,9 +450,13 @@ describe('M1 HUD & Modal Integration', () => {
     const dialog = screen.getByRole('dialog');
 
     expect(dialog.querySelectorAll('.paperdoll-slot').length).toBe(12);
-    expect(dialog.querySelectorAll('.paperdoll-slot--locked').length).toBe(8);
+    // All 12 core slots are active; no locked placeholders remain.
+    expect(dialog.querySelectorAll('.paperdoll-slot--locked').length).toBe(0);
+    expect(dialog.querySelectorAll('.paperdoll-slot--empty').length).toBe(9);
     expect(screen.queryByRole('button', { name: 'Unequip' })).toBeNull();
-    expect(dialog.textContent).toContain('M2+');
+    expect(dialog.textContent).not.toContain('M2+');
+    expect(dialog.textContent).not.toContain('No core');
+    expect(dialog.textContent).toContain('12/12 slots');
 
     const capSlots = screen.getAllByRole('button', { name: /Traveler Cap/i });
     fireEvent.focus(capSlots[0]);
@@ -478,6 +484,15 @@ describe('M1 HUD & Modal Integration', () => {
     fireEvent.pointerDown(topSlot, { pointerType: 'touch' });
     fireEvent.click(topSlot);
     expect(spies.unequipSlot).toHaveBeenCalledWith('top');
+
+    // Offhand socket shows its tooltip and unequips on click like other slots.
+    const offhandSlot = screen.getByRole('button', { name: /Oak Buckler/i });
+    fireEvent.focus(offhandSlot);
+    expect(dialog.querySelector('.paperdoll-tooltip')?.textContent).toContain(
+      'Oak Buckler'
+    );
+    fireEvent.click(offhandSlot);
+    expect(spies.unequipSlot).toHaveBeenCalledWith('offhand');
 
     // Mobile tab switcher toggles active pane class
     const bagTab = screen.getByRole('tab', { name: /Bag/i });

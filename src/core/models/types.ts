@@ -3,11 +3,13 @@ export type ClassId = 'vanguard' | 'marksman' | 'arcanist';
 export type JobTier = 0 | 1 | 2;
 
 /**
- * Extensible 11-slot equipment architecture:
- * Weapon + 10 armor/accessory slots (Head, Top, Bottoms, Gloves, Shoes, Cape, Earrings, Necklace, Ring 1, Ring 2).
+ * 12-slot equipment architecture:
+ * Weapon, Offhand, and 10 armor/accessory slots
+ * (Head, Top, Bottoms, Gloves, Shoes, Cape, Earrings, Necklace, Ring 1, Ring 2).
  */
 export type EquipSlot =
   | 'weapon'
+  | 'offhand'
   | 'head'
   | 'top'
   | 'bottoms'
@@ -20,6 +22,7 @@ export type EquipSlot =
   | 'ring2';
 
 export const ARMOR_ACCESSORY_SLOTS: readonly EquipSlot[] = [
+  'offhand',
   'head',
   'top',
   'bottoms',
@@ -38,7 +41,7 @@ export const ALL_EQUIP_SLOTS: readonly EquipSlot[] = [
 ] as const;
 
 /**
- * M1 active subset (4 of 11 slots): Weapon, Head, Top, Shoes.
+ * M1 active subset (4 of 12 slots): Weapon, Head, Top, Shoes.
  */
 export const M1_ACTIVE_EQUIP_SLOTS: readonly EquipSlot[] = [
   'weapon',
