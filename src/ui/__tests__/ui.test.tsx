@@ -411,4 +411,66 @@ describe('M1 HUD & Modal Integration', () => {
     render(<QuestTracker character={char} />);
     expect(screen.getByText('Town Introductions')).toBeTruthy();
   });
+
+  it('renders Character modal header strip, grouped stat cards, and no Combat Power score', () => {
+    const { bridge } = createMockBridge();
+    render(<App bridge={bridge} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Character/i }));
+    const dialog = screen.getByRole('dialog');
+
+    expect(dialog.textContent).toContain('Lv. 1');
+    expect(dialog.textContent).toContain('Vanguard · Squire');
+    expect(dialog.textContent).toContain('Offense');
+    expect(dialog.textContent).toContain('Defense & Mobility');
+    expect(dialog.textContent).toContain('Resource & CDR');
+    expect(dialog.textContent).not.toMatch(/Combat Power/i);
+    expect(dialog.querySelector('.char-danger-zone')).toBeTruthy();
+  });
+
+  it('renders Equipment 12-slot cross paper-doll, tooltip/unequip parity, stat deltas, and mobile pane tabs', () => {
+    const store = new GameStore();
+    const char = store.getActiveCharacter();
+    // Add a stronger cap to inspect stat deltas against the equipped Traveler Cap
+    addItemToBag(char, createItemInstance('eq_leather_cap', Date.now(), 1));
+    const { bridge, spies } = createMockBridge({ character: char });
+
+    render(<App bridge={bridge} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Equipment' }));
+    const dialog = screen.getByRole('dialog');
+
+    expect(dialog.querySelectorAll('.paperdoll-slot').length).toBe(12);
+    expect(dialog.querySelectorAll('.paperdoll-slot--locked').length).toBe(8);
+    expect(screen.queryByRole('button', { name: 'Unequip' })).toBeNull();
+    expect(dialog.textContent).toContain('M2+');
+    expect(dialog.textContent).toContain('Traveler Cap');
+    expect(dialog.querySelector('.stat-delta--pos')).toBeTruthy();
+
+    // Hover/focus shows tooltip and desktop click unequips
+    const weaponSlot = screen.getByRole('button', { name: /Iron Broadsword/i });
+    fireEvent.focus(weaponSlot);
+    expect(dialog.querySelector('.paperdoll-tooltip')?.textContent).toContain(
+      'Iron Broadsword'
+    );
+    fireEvent.click(weaponSlot);
+    expect(spies.unequipSlot).toHaveBeenCalledWith('weapon');
+
+    // Touch tap-once opens tooltip without unequipping; second tap unequips
+    const topSlot = screen.getByRole('button', { name: /Adventurer Tunic/i });
+    fireEvent.pointerDown(topSlot, { pointerType: 'touch' });
+    fireEvent.click(topSlot);
+    expect(spies.unequipSlot).toHaveBeenCalledTimes(1);
+    expect(dialog.querySelector('.paperdoll-tooltip')?.textContent).toContain(
+      'Adventurer Tunic'
+    );
+
+    fireEvent.pointerDown(topSlot, { pointerType: 'touch' });
+    fireEvent.click(topSlot);
+    expect(spies.unequipSlot).toHaveBeenCalledWith('top');
+
+    // Mobile tab switcher toggles active pane class
+    const bagTab = screen.getByRole('tab', { name: /Bag/i });
+    fireEvent.click(bagTab);
+    expect(dialog.querySelector('.equip-split--mobile-bag')).toBeTruthy();
+  });
 });
