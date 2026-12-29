@@ -13,7 +13,32 @@ export interface SkillSlotProps {
   onActivate?: () => void;
 }
 
+const SKILL_ICON_PATHS: Record<string, string> = {
+  power_strike: 'assets/skills/novice_power_strike.png',
+  quick_step: 'assets/skills/novice_quick_step.png',
+  cleave: 'assets/skills/warrior_cleave.png',
+  shield_bash: 'assets/skills/warrior_shield_bash.png',
+  iron_guard: 'assets/skills/warrior_iron_guard.png',
+  double_shot: 'assets/skills/scout_double_shot.png',
+  pinning_arrow: 'assets/skills/scout_pinning_arrow.png',
+  backflip: 'assets/skills/scout_backflip.png',
+  arcane_bolt: 'assets/skills/mage_arcane_bolt.png',
+  frost_ring: 'assets/skills/mage_frost_ring.png',
+  blink: 'assets/skills/mage_blink.png',
+};
+
 function renderSkillIcon(skillId?: string, name?: string) {
+  const pngPath = skillId && SKILL_ICON_PATHS[skillId];
+  if (pngPath) {
+    return (
+      <img
+        src={pngPath}
+        alt={name ?? skillId}
+        class="skill-slot__img"
+        aria-hidden="true"
+      />
+    );
+  }
   switch (skillId) {
     case 'cleave':
     case 'power_strike':

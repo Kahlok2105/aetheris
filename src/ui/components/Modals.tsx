@@ -8,6 +8,7 @@ import {
   type ItemDefinition,
   type ItemRarity,
 } from '../../core/models/types';
+import { computeAttributeBreakdown } from '../../core/systems/stats';
 import type { UiBridge, UiSnapshot } from '../bridge/gameBridge';
 import { GameButton } from './GameButton';
 import { ItemGrid } from './ItemGrid';
@@ -113,16 +114,27 @@ export function GameModals({
   const [confirmReset, setConfirmReset] = useState(false);
   const [mobilePane, setMobilePane] = useState<MobileEquipPane>('equipped');
   const [inspectedSlot, setInspectedSlot] = useState<PaperdollSlotId | null>(null);
+  const [inspectedAttr, setInspectedAttr] = useState<keyof AttributeStats | null>(
+    null
+  );
   const [lastPointerType, setLastPointerType] = useState<string>('mouse');
 
   useEffect(() => {
     setPendingPotionUid(null);
     setConfirmReset(false);
     setInspectedSlot(null);
+    setInspectedAttr(null);
   }, [tab]);
 
-  const { character: char, stats, className, xpNeeded, hotbarEntries } =
-    snapshot;
+  const {
+    character: char,
+    stats,
+    attributeBreakdown,
+    className,
+    xpNeeded,
+    hotbarEntries,
+  } = snapshot;
+  const breakdown = attributeBreakdown ?? computeAttributeBreakdown(char);
 
   const pendingPotionItem = pendingPotionUid
     ? char.bag.find((i) => i.uid === pendingPotionUid)
@@ -303,30 +315,90 @@ export function GameModals({
                 </span>
               </div>
               <div class="dialog-list">
-                {ATTR_LIST.map(({ key, label, effect }) => (
-                  <div class="dialog-row" key={key}>
-                    <div class="dialog-row__main">
-                      <div class="dialog-row__title">
-                        <span>{label}:</span>{' '}
-                        <strong class="tabular-nums">{char.attributes[key]}</strong>
+                {ATTR_LIST.map(({ key, label, effect }) => {
+                  const entry = breakdown[key];
+                  const isOpen = inspectedAttr === key;
+                  return (
+                    <div class="dialog-row" key={key}>
+                      <div
+                        class="dialog-row__main attr-row-wrap"
+                        onMouseEnter={() => setInspectedAttr(key)}
+                        onMouseLeave={() =>
+                          setInspectedAttr((curr) => (curr === key ? null : curr))
+                        }
+                      >
+                        <button
+                          type="button"
+                          class="attr-trigger"
+                          aria-label={`${label}: ${entry.total}`}
+                          aria-expanded={isOpen}
+                          onFocus={() => setInspectedAttr(key)}
+                          onBlur={() =>
+                            setInspectedAttr((curr) =>
+                              curr === key ? null : curr
+                            )
+                          }
+                          onClick={() =>
+                            setInspectedAttr((curr) =>
+                              curr === key ? null : key
+                            )
+                          }
+                        >
+                          <span>{label}:</span>{' '}
+                          <strong class="tabular-nums">{entry.total}</strong>
+                        </button>
+                        <span class="dialog-row__meta">{effect}</span>
+
+                        {isOpen && (
+                          <div
+                            class={`attr-tooltip tabular-nums${
+                              key === 'strength' || key === 'agility'
+                                ? ' attr-tooltip--below'
+                                : ' attr-tooltip--above'
+                            }`}
+                            role="tooltip"
+                          >
+                            <div class="attr-tooltip__row">
+                              <span>Base:</span>
+                              <strong>{entry.base}</strong>
+                            </div>
+                            {entry.skill > 0 && (
+                              <div class="attr-tooltip__row attr-tooltip__row--bonus">
+                                <span>Skills:</span>
+                                <strong>+{entry.skill}</strong>
+                              </div>
+                            )}
+                            {entry.gear > 0 && (
+                              <div class="attr-tooltip__row attr-tooltip__row--bonus">
+                                <span>Gear:</span>
+                                <strong>+{entry.gear}</strong>
+                              </div>
+                            )}
+                            {entry.buff > 0 && (
+                              <div class="attr-tooltip__row attr-tooltip__row--bonus">
+                                <span>Buffs:</span>
+                                <strong>+{entry.buff}</strong>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
-                      <span class="dialog-row__meta">{effect}</span>
+                      <GameButton
+                        variant="primary"
+                        size="sm"
+                        disabled={char.unspentAttrPoints < 1}
+                        disabledReason="No unspent attribute points"
+                        aria-label={`Increase ${label} by 1`}
+                        onClick={() => {
+                          const res = bridge.allocateAttribute(key, 1);
+                          onFeedback(res);
+                        }}
+                      >
+                        +1
+                      </GameButton>
                     </div>
-                    <GameButton
-                      variant="primary"
-                      size="sm"
-                      disabled={char.unspentAttrPoints < 1}
-                      disabledReason="No unspent attribute points"
-                      aria-label={`Increase ${label} by 1`}
-                      onClick={() => {
-                        const res = bridge.allocateAttribute(key, 1);
-                        onFeedback(res);
-                      }}
-                    >
-                      +1
-                    </GameButton>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 

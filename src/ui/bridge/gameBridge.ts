@@ -42,7 +42,12 @@ import {
   recordItemPurchase,
   turnInQuest,
 } from '../../core/systems/quests';
-import { computeCharacterStats, xpForNextLevel } from '../../core/systems/stats';
+import {
+  computeAttributeBreakdown,
+  computeCharacterStats,
+  xpForNextLevel,
+  type AttributeBreakdown,
+} from '../../core/systems/stats';
 import type { PhaserAppHandle } from '../../game/PhaserGame';
 import { sharedInput } from '../../game/input/InputManager';
 
@@ -69,6 +74,7 @@ export interface UiSnapshot {
   account: AccountState;
   character: CharacterState;
   stats: CombatStats;
+  attributeBreakdown?: AttributeBreakdown;
   className: string;
   xpNeeded: number;
   mapName: string;
@@ -158,6 +164,7 @@ export function createGameBridge(
       const account = store.getState();
       const character = store.getActiveCharacter();
       const stats = computeCharacterStats(character);
+      const attributeBreakdown = computeAttributeBreakdown(character);
       const classNode = CLASS_TREE[character.classNodeId];
       const xpNeeded = xpForNextLevel(character.level);
       const worldScene = phaserHandle.getWorldScene();
@@ -175,6 +182,7 @@ export function createGameBridge(
         account,
         character,
         stats,
+        attributeBreakdown,
         className: classNode.name,
         xpNeeded,
         mapName,

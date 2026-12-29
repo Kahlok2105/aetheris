@@ -11,7 +11,13 @@ import {
   serializeAccount,
 } from '../store/gameStore';
 import { equipSkillToHotbar } from '../systems/inventory';
-import { resetFromTutorial } from '../systems/progression';
+import {
+  advanceJob,
+  allocateAttribute,
+  resetAllocatedAttributes,
+  resetFromTutorial,
+} from '../systems/progression';
+import { computeAttributeBreakdown, computeCharacterStats } from '../systems/stats';
 
 describe('16-Node Class Tree & Starter/Tier 1 Skills', () => {
   it('defines all 16 class nodes with valid parent/child hierarchy and no orphans', () => {
@@ -167,5 +173,98 @@ describe('16-Node Class Tree & Starter/Tier 1 Skills', () => {
     });
     expect(restored!.characters[0].hotbar?.[1]).toBeNull();
     expect(restored!.characters[0].hotbar?.[2]).toBeNull();
+  });
+
+  it('refunds all spent attribute points on first job advancement (Novice → Tier 1) only', () => {
+    const account = createInitialAccount(7000);
+    const hero = account.characters[0];
+    resetFromTutorial(hero);
+
+    // Spend some attribute points before first advancement.
+    hero.unspentAttrPoints = 8;
+    expect(allocateAttribute(hero, 'strength', 4)).toBe(true);
+    expect(allocateAttribute(hero, 'vitality', 2)).toBe(true);
+    expect(hero.unspentAttrPoints).toBe(2);
+    expect(hero.attributes.strength).toBe(4);
+    expect(hero.attributes.vitality).toBe(2);
+
+    // Reach level 10 and advance to Warrior (first advancement, Tier 0 → 1).
+    hero.level = 10;
+    expect(advanceJob(hero, 'warrior')).toBe(true);
+    expect(hero.classNodeId).toBe('warrior');
+
+    // All spent attributes refunded to unspent pool; attributes zeroed.
+    expect(hero.unspentAttrPoints).toBe(2 + 4 + 2);
+    expect(hero.attributes.strength).toBe(0);
+    expect(hero.attributes.vitality).toBe(0);
+    expect(hero.attributes.luck).toBe(0);
+
+    // Advance again (Warrior → Templar, Tier 1 → 2): no refund, allocations
+    // would now be permanent. Attributes stay zero since none were re-spent.
+    hero.level = 30;
+    expect(advanceJob(hero, 'templar')).toBe(true);
+    expect(hero.classNodeId).toBe('templar');
+    expect(hero.unspentAttrPoints).toBe(8);
+    expect(hero.attributes.strength).toBe(0);
+  });
+
+  it('computes attribute breakdown cleanly and refunds only allocated attributes on resetAllocatedAttributes', () => {
+    const account = createInitialAccount(8000);
+    const hero = account.characters[0];
+    resetFromTutorial(hero);
+
+    hero.classNodeId = 'warrior';
+    hero.skillRanks.tenacity = 2; // +2 Strength, +2 Vitality, +100 Max HP
+    hero.unspentAttrPoints = 10;
+    expect(allocateAttribute(hero, 'strength', 5)).toBe(true);
+    expect(allocateAttribute(hero, 'vitality', 3)).toBe(true);
+
+    const beforeReset = computeAttributeBreakdown(hero);
+    expect(beforeReset.strength).toEqual({
+      base: 5,
+      skill: 2,
+      gear: 0,
+      buff: 0,
+      total: 7,
+    });
+    expect(beforeReset.vitality).toEqual({
+      base: 3,
+      skill: 2,
+      gear: 0,
+      buff: 0,
+      total: 5,
+    });
+    // Saved attributes remain strictly player-allocated
+    expect(hero.attributes.strength).toBe(5);
+    expect(hero.attributes.vitality).toBe(3);
+
+    const refunded = resetAllocatedAttributes(hero);
+    expect(refunded).toBe(8);
+    expect(hero.unspentAttrPoints).toBe(10);
+    expect(hero.attributes).toEqual({
+      strength: 0,
+      agility: 0,
+      luck: 0,
+      vitality: 0,
+      wisdom: 0,
+    });
+
+    // Passive bonuses remain completely intact after reset
+    const afterReset = computeAttributeBreakdown(hero);
+    expect(afterReset.strength).toEqual({
+      base: 0,
+      skill: 2,
+      gear: 0,
+      buff: 0,
+      total: 2,
+    });
+    expect(afterReset.vitality).toEqual({
+      base: 0,
+      skill: 2,
+      gear: 0,
+      buff: 0,
+      total: 2,
+    });
+    expect(computeCharacterStats(hero).maxHp).toBeGreaterThan(100);
   });
 });

@@ -428,8 +428,12 @@ describe('M1 HUD & Modal Integration', () => {
     expect(screen.getByText('Town Introductions')).toBeTruthy();
   });
 
-  it('renders Character modal header strip, grouped stat cards, and no Combat Power score', () => {
-    const { bridge } = createMockBridge();
+  it('renders Character modal header strip, grouped stat cards, clean attribute totals with breakdown tooltip, and no Combat Power score', () => {
+    const store = new GameStore();
+    const char = store.getActiveCharacter();
+    char.attributes.strength = 12;
+    char.skillRanks.tenacity = 5; // +5 Strength
+    const { bridge } = createMockBridge({ character: char });
     render(<App bridge={bridge} />);
 
     fireEvent.click(screen.getByRole('button', { name: /Character/i }));
@@ -442,6 +446,19 @@ describe('M1 HUD & Modal Integration', () => {
     expect(dialog.textContent).toContain('Resource & CDR');
     expect(dialog.textContent).not.toMatch(/Combat Power/i);
     expect(dialog.querySelector('.char-danger-zone')).toBeTruthy();
+
+    // Displays clean total (17), not inline 12 (+5)
+    const strBtn = screen.getByRole('button', { name: 'Strength: 17' });
+    expect(strBtn.textContent).toContain('17');
+    expect(strBtn.textContent).not.toContain('(+5)');
+
+    // Focus/hover shows breakdown omitting zero-value Gear/Buffs rows
+    fireEvent.focus(strBtn);
+    const tooltip = dialog.querySelector('.attr-tooltip')!;
+    expect(tooltip.textContent).toContain('Base:12');
+    expect(tooltip.textContent).toContain('Skills:+5');
+    expect(tooltip.textContent).not.toContain('Gear:');
+    expect(tooltip.textContent).not.toContain('Buffs:');
   });
 
   it('renders Equipment 12-slot cross paper-doll, tooltip/unequip parity, stat deltas, and mobile pane tabs', () => {

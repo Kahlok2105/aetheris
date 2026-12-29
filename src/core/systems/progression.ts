@@ -107,10 +107,37 @@ export function getAvailableJobAdvancements(
   );
 }
 
+export function resetAllocatedAttributes(char: CharacterState): number {
+  const refunded = Object.values(char.attributes).reduce((sum, v) => sum + v, 0);
+  if (refunded <= 0) return 0;
+
+  char.attributes = {
+    strength: 0,
+    agility: 0,
+    luck: 0,
+    vitality: 0,
+    wisdom: 0,
+  };
+  char.unspentAttrPoints += refunded;
+
+  const stats = computeCharacterStats(char);
+  char.hp = Math.min(char.hp, stats.maxHp);
+  char.mp = Math.min(char.mp, stats.maxMp);
+  return refunded;
+}
+
 export function advanceJob(char: CharacterState, targetNodeId: string): boolean {
   const available = getAvailableJobAdvancements(char);
   const match = available.find((node) => node.id === targetNodeId);
   if (!match) return false;
+
+  // First job advancement (Novice Tier 0 → Tier 1 at Level 10): refund all
+  // spent attribute points so the player can reallocate for their new class.
+  // Subsequent advancements (Tier 1 → 2 → 3) keep attribute allocations permanent.
+  if (CLASS_TREE[char.classNodeId].tier === 0) {
+    resetAllocatedAttributes(char);
+  }
+
   char.classNodeId = match.id;
   char.unspentSkillPoints += 2;
   const stats = computeCharacterStats(char);

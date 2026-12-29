@@ -12,61 +12,104 @@ export function xpForNextLevel(level: number): number {
   return Math.floor(40 + level * 25 + level * level * 3);
 }
 
-export function getEffectiveAttributes(char: CharacterState): AttributeStats {
-  const attrs: AttributeStats = { ...char.attributes };
+export interface AttributeBreakdownEntry {
+  base: number;
+  skill: number;
+  gear: number;
+  buff: number;
+  total: number;
+}
+
+export type AttributeBreakdown = Record<
+  keyof AttributeStats,
+  AttributeBreakdownEntry
+>;
+
+const ATTRIBUTE_KEYS: ReadonlyArray<keyof AttributeStats> = [
+  'strength',
+  'agility',
+  'luck',
+  'vitality',
+  'wisdom',
+];
+
+export function computeAttributeBreakdown(
+  char: CharacterState
+): AttributeBreakdown {
   const passiveBonuses = computePassiveStatBonuses(char.skillRanks);
-  attrs.strength += passiveBonuses.strength;
-  attrs.agility += passiveBonuses.agility;
-  attrs.luck += passiveBonuses.luck;
-  attrs.vitality += passiveBonuses.vitality;
-  attrs.wisdom += passiveBonuses.wisdom;
+  const gearBonuses: AttributeStats = {
+    strength: 0,
+    agility: 0,
+    luck: 0,
+    vitality: 0,
+    wisdom: 0,
+  };
 
   for (const slot of Object.keys(char.equipment) as EquipSlot[]) {
     const item = char.equipment[slot];
     if (!item) continue;
     const def = ITEM_DEFINITIONS[item.defId];
     if (!def?.attrBonuses) continue;
-    attrs.strength += def.attrBonuses.strength ?? 0;
-    attrs.agility += def.attrBonuses.agility ?? 0;
-    attrs.luck += def.attrBonuses.luck ?? 0;
-    attrs.vitality += def.attrBonuses.vitality ?? 0;
-    attrs.wisdom += def.attrBonuses.wisdom ?? 0;
+    for (const key of ATTRIBUTE_KEYS) {
+      gearBonuses[key] += def.attrBonuses[key] ?? 0;
+    }
   }
-  return attrs;
+
+  const breakdown = {} as AttributeBreakdown;
+  for (const key of ATTRIBUTE_KEYS) {
+    const base = char.attributes[key] ?? 0;
+    const skill = passiveBonuses[key] ?? 0;
+    const gear = gearBonuses[key];
+    const buff = 0;
+    breakdown[key] = {
+      base,
+      skill,
+      gear,
+      buff,
+      total: base + skill + gear + buff,
+    };
+  }
+  return breakdown;
 }
 
 export function computeCharacterStats(char: CharacterState): CombatStats {
   const cls = CLASS_TREE[char.classNodeId];
   const base = cls.baseStats;
-  const attrs = getEffectiveAttributes(char);
+  const breakdown = computeAttributeBreakdown(char);
   const passiveBonuses = computePassiveStatBonuses(char.skillRanks);
+
+  const str = breakdown.strength.total;
+  const agi = breakdown.agility.total;
+  const luk = breakdown.luck.total;
+  const vit = breakdown.vitality.total;
+  const wis = breakdown.wisdom.total;
 
   const stats: CombatStats = {
     maxHp:
       base.baseHp +
       (char.level - 1) * 14 +
-      attrs.vitality * 9 +
+      vit * 9 +
       passiveBonuses.maxHp,
     maxMp:
       base.baseMp +
       (char.level - 1) * 6 +
-      attrs.wisdom * 6 +
+      wis * 6 +
       passiveBonuses.maxMp,
     attack:
       base.baseAttack +
       Math.floor((char.level - 1) * 1.8) +
-      Math.floor(attrs.strength * 1.2 + attrs.wisdom * 0.35),
+      Math.floor(str * 1.2 + wis * 0.35),
     defense:
       base.baseDefense +
       Math.floor((char.level - 1) * 0.9) +
-      Math.floor(attrs.vitality * 0.75),
-    attackSpeed: base.attackSpeed + Math.min(0.85, attrs.agility * 0.015),
-    moveSpeed: base.moveSpeed + Math.min(65, attrs.agility * 0.75),
+      Math.floor(vit * 0.75),
+    attackSpeed: base.attackSpeed + Math.min(0.85, agi * 0.015),
+    moveSpeed: base.moveSpeed + Math.min(65, agi * 0.75),
     jumpForce: base.jumpForce,
-    critChance: Math.min(0.65, 0.05 + attrs.luck * 0.008),
-    critMultiplier: 1.5 + Math.min(0.5, attrs.luck * 0.005),
-    evasion: Math.min(0.45, 0.02 + attrs.agility * 0.005),
-    cooldownReduction: Math.min(0.4, attrs.wisdom * 0.006),
+    critChance: Math.min(0.65, 0.05 + luk * 0.008),
+    critMultiplier: 1.5 + Math.min(0.5, luk * 0.005),
+    evasion: Math.min(0.45, 0.02 + agi * 0.005),
+    cooldownReduction: Math.min(0.4, wis * 0.006),
     attackRange: base.attackRange,
   };
 
