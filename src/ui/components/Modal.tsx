@@ -15,6 +15,8 @@ const FOCUSABLE_SELECTOR =
 export function Modal({ open, title, onClose, children }: ModalProps) {
   const titleId = useId();
   const backdropRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
@@ -22,17 +24,19 @@ export function Modal({ open, title, onClose, children }: ModalProps) {
     const previousFocus = document.activeElement as HTMLElement | null;
     const container = backdropRef.current;
 
-    const focusFirst = () => {
+    const focusPanel = () => {
       if (!container) return;
-      const focusables = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-      focusables[0]?.focus();
+      // Focus the panel container instead of the first button so the Close
+      // button does not show a focus ring until the user tabs to it.
+      const panel = container.querySelector<HTMLElement>('.ui-panel');
+      panel?.focus();
     };
-    focusFirst();
+    focusPanel();
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -45,7 +49,11 @@ export function Modal({ open, title, onClose, children }: ModalProps) {
         const first = focusables[0];
         const last = focusables[focusables.length - 1];
 
-        if (e.shiftKey && document.activeElement === first) {
+        if (
+          e.shiftKey &&
+          (document.activeElement === first ||
+            document.activeElement === container.querySelector('.ui-panel'))
+        ) {
           e.preventDefault();
           last.focus();
         } else if (!e.shiftKey && document.activeElement === last) {
@@ -60,7 +68,7 @@ export function Modal({ open, title, onClose, children }: ModalProps) {
       document.removeEventListener('keydown', handleKeyDown);
       previousFocus?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

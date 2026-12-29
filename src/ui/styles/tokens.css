@@ -1,45 +1,65 @@
 :root {
-  /* Provisional palette (docs/UI_DESIGN_SYSTEM.md §3) */
-  --ui-bg: #172431;
-  --ui-panel: #233645;
-  --ui-panel-raised: #30495a;
-  --ui-panel-scrim: rgb(23 36 49 / 0.92);
-  --ui-backdrop: rgb(11 18 26 / 0.76);
-  --ui-border: #65808a;
-  --ui-border-subtle: rgb(101 128 138 / 0.45);
-  --ui-text: #f6f0dd;
-  --ui-text-muted: #c0cbd0;
-  --ui-accent: #f2c46e;
-  --ui-accent-ink: #2a241c;
-  --ui-success: #81d1a2;
-  --ui-success-bg: rgb(129 209 162 / 0.16);
-  --ui-danger: #ef8e88;
-  --ui-danger-bg: rgb(239 142 136 / 0.16);
-  --ui-warning: #f2c46e;
-  --ui-warning-bg: rgb(242 196 110 / 0.16);
-  --ui-info: #9cd9ff;
-  --ui-info-bg: rgb(156 217 255 / 0.16);
-  --ui-focus: #9cd9ff;
+  /* Retro 2015 White & Orange palette (docs/UI_DESIGN_SYSTEM.md §3) */
+  --ui-bg: #faf7f2;
+  --ui-bg-sunken: #f2ece3;
+  --ui-panel: #faf7f2;
+  --ui-panel-raised: #ffffff;
+  --ui-panel-scrim: rgb(250 247 242 / 0.94);
+  --ui-backdrop: rgb(20 17 14 / 0.68);
+  --ui-border: #cfc4b4;
+  --ui-border-strong: #b9ac99;
+  --ui-border-subtle: rgb(207 196 180 / 0.55);
+
+  --ui-text: #231f1a;
+  --ui-text-muted: #5c5347;
+
+  /* Orange: bright accent for borders/icons, deep fills for AA white text */
+  --ui-accent: #f06e1e;
+  --ui-accent-hover: #d95d12;
+  --ui-accent-fill: #c8520e; /* white text on fill: 4.50:1 (AA) */
+  --ui-accent-fill-hover: #b8480a; /* white text on fill: 5.29:1 (AA) */
+  --ui-accent-text: #b8480a; /* orange text on panels: >=4.95:1 (AA) */
+  --ui-accent-ink: #ffffff;
+
+  --ui-success: #1b6e42;
+  --ui-success-bg: rgb(27 110 66 / 0.12);
+  --ui-danger: #b4322a;
+  --ui-danger-bg: rgb(180 50 42 / 0.12);
+  --ui-warning: #a35700;
+  --ui-warning-bg: rgb(240 110 30 / 0.14);
+  --ui-info: #155c8a;
+  --ui-info-bg: rgb(21 92 138 / 0.12);
+  --ui-focus: #b8480a;
 
   /* Resource & progression bars */
-  --ui-hp: #d96469;
-  --ui-mp: #6babe6;
-  --ui-xp: #e5bf67;
-  --ui-track: #172431;
+  --ui-hp: #d93f3b;
+  --ui-mp: #2678c9;
+  --ui-xp: #f08a1e;
+  --ui-track: #d8cfc2;
+  --ui-track-inset: inset 0 1px 2px rgb(35 31 26 / 0.22);
 
-  /* 4px spacing scale */
+  /* Minimap inner recess tint (kept off the card and Safe badge) */
+  --ui-map-recess: #ebe4d9;
+  --ui-map-recess-inset: inset 0 1px 3px rgb(35 31 26 / 0.14);
+
+  /* Spacing scale (4px base, plus half steps used by compact HUD) */
+  --ui-space-0-5: 2px;
   --ui-space-1: 4px;
+  --ui-space-1-5: 6px;
   --ui-space-2: 8px;
   --ui-space-3: 12px;
   --ui-space-4: 16px;
   --ui-space-5: 24px;
+  --ui-space-6: 32px;
 
-  /* Radii & elevation */
-  --ui-radius-sm: 6px;
-  --ui-radius-md: 10px;
-  --ui-radius-lg: 14px;
+  /* Radii & 2015 crisp-bevel elevation */
+  --ui-radius-sm: 4px;
+  --ui-radius-md: 8px;
+  --ui-radius-lg: 12px;
   --ui-radius-pill: 999px;
-  --ui-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+  --ui-shadow: 0 4px 14px rgb(35 31 26 / 0.16), inset 0 1px 0 rgb(255 255 255 / 0.85);
+  --ui-shadow-bevel: inset 0 1px 0 rgb(255 255 255 / 0.9), inset 0 -1px 0 rgb(35 31 26 / 0.06);
+  --ui-shadow-text: 0 1px 2px rgb(35 31 26 / 0.55);
 
   /* Z-index layers */
   --ui-z-hud: 10;
@@ -50,10 +70,24 @@
 
   /* Typography */
   --ui-font-sans: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --ui-text-3xs: 10px;
+  --ui-text-2xs: 11px;
   --ui-text-xs: 12px;
   --ui-text-sm: 14px;
   --ui-text-md: 16px;
   --ui-text-lg: 18px;
+
+  /* Component dimensions */
+  --ui-skill-size: 40px;
+  --ui-skill-size-sm: 36px;
+  --ui-skill-size-xs: 32px;
+  --ui-panel-max: 620px;
+  --ui-panel-wide: 720px;
+  --ui-dock-max: 1120px;
+  --ui-btn-height: 36px;
+  --ui-price-btn-width: 112px;
+  --ui-menu-width: 340px;
+  --ui-menu-width-compact: 300px;
 
   /* Motion & Touch */
   --ui-transition-fast: 150ms ease;

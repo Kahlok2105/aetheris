@@ -83,9 +83,7 @@ export function GameModals({
     : undefined;
 
   const title =
-    tab === 'character'
-      ? `Character & Attributes — ${char.name} (${className})`
-      : `Equipment (${M1_ACTIVE_EQUIP_SLOTS.length} of ${ALL_EQUIP_SLOTS.length} Slots Active)`;
+    tab === 'character' ? `${char.name} — ${className}` : 'Equipment';
 
   const pendingSellItem = pendingSellUid
     ? char.bag.find((i) => i.uid === pendingSellUid)
@@ -131,13 +129,16 @@ export function GameModals({
                   Unspent: {char.unspentAttrPoints}
                 </span>
               </div>
-              <div class="stat-list">
+              <div class="dialog-list">
                 {ATTR_LIST.map(({ key, label, effect }) => (
-                  <div class="row-between" key={key}>
-                    <span>
-                      {label}: <strong class="tabular-nums">{char.attributes[key]}</strong>{' '}
-                      <span class="text-muted text-small">({effect})</span>
-                    </span>
+                  <div class="dialog-row" key={key}>
+                    <div class="dialog-row__main">
+                      <div class="dialog-row__title">
+                        <span>{label}:</span>{' '}
+                        <strong class="tabular-nums">{char.attributes[key]}</strong>
+                      </div>
+                      <span class="dialog-row__meta">{effect}</span>
+                    </div>
                     <GameButton
                       variant="primary"
                       size="sm"
@@ -167,12 +168,12 @@ export function GameModals({
                   Reset Profile
                 </GameButton>
               </div>
-              <div class="stat-list tabular-nums">
+              <div class="stat-list text-small tabular-nums">
                 <div>
-                  Max HP: {stats.maxHp} | Max MP: {stats.maxMp}
+                  Max HP: {stats.maxHp} · Max MP: {stats.maxMp}
                 </div>
                 <div>
-                  Attack: {stats.attack} | Defense: {stats.defense}
+                  Attack: {stats.attack} · Defense: {stats.defense}
                 </div>
                 <div>Attack Speed: {stats.attackSpeed.toFixed(2)}/s</div>
                 <div>
@@ -180,7 +181,7 @@ export function GameModals({
                   {stats.critMultiplier.toFixed(2)}x)
                 </div>
                 <div>
-                  Move Speed: {Math.round(stats.moveSpeed)} | Evasion:{' '}
+                  Move Speed: {Math.round(stats.moveSpeed)} · Evasion:{' '}
                   {(stats.evasion * 100).toFixed(1)}%
                 </div>
                 <div>
@@ -274,25 +275,38 @@ export function GameModals({
 
           <div class="grid-2">
             <div class="card">
-              <strong>Active Slots (4 / 11 Extensible)</strong>
-              <div class="stat-list">
+              <div class="dialog-toolbar">
+                <strong>Equipped</strong>
+                <span class="dialog-row__meta tabular-nums">
+                  {M1_ACTIVE_EQUIP_SLOTS.length}/{ALL_EQUIP_SLOTS.length} slots
+                </span>
+              </div>
+              <div class="dialog-list">
                 {M1_ACTIVE_EQUIP_SLOTS.map((slot) => {
                   const eq = char.equipment[slot];
                   const def = eq ? ITEM_DEFINITIONS[eq.defId] : null;
                   const bonusText = formatItemBonuses(def);
                   return (
-                    <div class="row-between" key={slot}>
-                      <div>
-                        <span class="text-muted">{SLOT_LABELS[slot]}:</span>{' '}
-                        {def ? (
-                          <>
+                    <div
+                      class="dialog-row"
+                      key={slot}
+                      title={
+                        def
+                          ? `${def.name}${bonusText ? ` — ${bonusText}` : ''}`
+                          : undefined
+                      }
+                    >
+                      <div class="dialog-row__main">
+                        <div class="dialog-row__title">
+                          <span class="text-muted">{SLOT_LABELS[slot]}</span>
+                          {def ? (
                             <strong>{def.name}</strong>
-                            {bonusText && (
-                              <div class="text-muted text-small">{bonusText}</div>
-                            )}
-                          </>
-                        ) : (
-                          <em class="text-muted">Empty</em>
+                          ) : (
+                            <em class="text-muted">Empty</em>
+                          )}
+                        </div>
+                        {bonusText && (
+                          <div class="dialog-row__meta">{bonusText}</div>
                         )}
                       </div>
                       {eq && (
@@ -310,16 +324,22 @@ export function GameModals({
                   );
                 })}
               </div>
-              <div class="text-muted text-small">
-                Remaining 7 slots (Bottoms, Gloves, Cape, Earrings, Necklace, Ring 1, Ring 2) unlock in M2+.
+              <div class="dialog-row__meta">
+                Bottoms, Gloves, Cape, Earrings, Necklace, Ring 1, Ring 2 unlock
+                in M2+.
               </div>
             </div>
 
             <div class="card">
-              <strong>Character Bag ({char.bag.length}/40)</strong>
-              <div class="stat-list">
+              <div class="dialog-toolbar">
+                <strong>Bag</strong>
+                <span class="dialog-row__meta tabular-nums">
+                  {char.bag.length}/40
+                </span>
+              </div>
+              <div class="dialog-list">
                 {char.bag.length === 0 && (
-                  <span class="text-muted">Bag is empty</span>
+                  <span class="dialog-empty">Bag is empty</span>
                 )}
                 {char.bag.map((item) => {
                   const def = ITEM_DEFINITIONS[item.defId];
@@ -328,23 +348,37 @@ export function GameModals({
                   const isPotion =
                     def?.category === 'consumable' &&
                     def?.consumableSubtype === 'potion';
+                  const tradeOffText = [
+                    bonusText,
+                    def?.description,
+                  ]
+                    .filter(Boolean)
+                    .join(' — ');
                   return (
-                    <div class="row-between" key={item.uid}>
-                      <div>
-                        <div>
+                    <div
+                      class="dialog-row"
+                      key={item.uid}
+                      title={
+                        tradeOffText
+                          ? `${def?.name ?? item.defId}${tradeOffText ? ` — ${tradeOffText}` : ''}`
+                          : undefined
+                      }
+                    >
+                      <div class="dialog-row__main">
+                        <div class="dialog-row__title">
                           <strong>
                             {def?.name ?? item.defId}
                             {qty > 1 ? ` x${qty}` : ''}
-                          </strong>{' '}
+                          </strong>
                           {def?.rarity && (
                             <span class="text-muted text-small">({def.rarity})</span>
-                          )}{' '}
+                          )}
                           <span class={`tag ${item.tradable ? 'tag-tradable' : 'tag-bound'}`}>
                             {item.tradable ? 'Tradable' : 'Untradable'}
                           </span>
                         </div>
                         {(bonusText || def?.sellValue !== undefined) && (
-                          <div class="text-muted text-small tabular-nums">
+                          <div class="dialog-row__meta tabular-nums">
                             {bonusText ? `${bonusText} · ` : ''}
                             Sell: {def?.sellValue ?? 0}g
                           </div>

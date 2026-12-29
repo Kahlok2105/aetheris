@@ -775,6 +775,8 @@ export class WorldScene extends Phaser.Scene {
     );
 
     m.hp = Math.max(0, m.hp - hit.damage);
+    // Being hit once makes the enemy aggro permanently, regardless of distance.
+    m.ai.aggroed = true;
     const kbDir = m.sprite.x >= this.player.x ? 1 : -1;
     (m.sprite.body as Phaser.Physics.Arcade.Body).setVelocityX(kbDir * knockbackPx);
 
@@ -864,9 +866,9 @@ export class WorldScene extends Phaser.Scene {
 
   private getMonsterBounds(m: LiveMonster): { minX: number; maxX: number } {
     const halfW = m.def.width * 0.5;
-    const leashRadius = Math.max(m.patrolRadius * 1.6, 260);
-    let minX = Math.max(halfW, m.spawnX - leashRadius);
-    let maxX = Math.min(this.currentMap.width - halfW, m.spawnX + leashRadius);
+    // No spawn leash: enemies can roam the full map width.
+    let minX = halfW;
+    let maxX = Math.max(halfW, this.currentMap.width - halfW);
 
     const bottom = m.sprite.y + m.def.height * 0.5;
     for (const plat of this.currentMap.platforms) {

@@ -59,10 +59,10 @@ export function NpcModals({
 
   const title =
     npcId === 'npc_merchant_lyra'
-      ? 'Merchant Lyra — Consumables & Scrolls'
+      ? 'Merchant Lyra'
       : npcId === 'npc_blacksmith_kael'
-        ? 'Blacksmith Kael — Equipment & Forging'
-        : 'Elder Rowan — Town Guide & Quests';
+        ? 'Blacksmith Kael'
+        : 'Elder Rowan';
 
   const bagConsumables = char.bag.filter(
     (item) => ITEM_DEFINITIONS[item.defId]?.category === 'consumable'
@@ -78,38 +78,50 @@ export function NpcModals({
   const turnInQuests = getTurnInQuestsForNpc(char, 'npc_elder_rowan');
   const activeQuests = getActiveQuests(char);
 
+  const buyItem = (defId: string, name: string, price: number) => {
+    const res = bridge.buyItem?.(defId, 1) ?? {
+      ok: false,
+      reason: 'Shop unavailable',
+    };
+    onFeedback(res, `Bought ${name} for ${price}g.`);
+  };
+
+  const sellItem = (uid: string, name: string, value: number) => {
+    const res = bridge.sellItem(uid, 1);
+    onFeedback(res, `Sold 1x ${name} for ${value}g.`);
+  };
+
   return (
     <Modal open={npcId !== 'none'} title={title} onClose={onClose}>
       {npcId === 'npc_merchant_lyra' && (
         <div class="grid-2">
           <div class="card">
-            <div class="row-between">
+            <div class="dialog-toolbar">
               <strong>Buy Consumables</strong>
-              <span class="text-accent tabular-nums">Gold: {account.gold}g</span>
+              <span class="dialog-toolbar__gold tabular-nums">
+                Gold: {account.gold}g
+              </span>
             </div>
-            <div class="stat-list">
+            <div class="dialog-list">
               {MERCHANT_STOCK_IDS.map((defId) => {
                 const def = ITEM_DEFINITIONS[defId];
                 if (!def) return null;
                 const price = def.buyValue ?? def.sellValue * 2;
                 return (
-                  <div class="row-between" key={def.id}>
-                    <div>
-                      <strong>{def.name}</strong>
-                      <div class="text-muted text-small">{def.description}</div>
+                  <div class="dialog-row" key={def.id}>
+                    <div class="dialog-row__main">
+                      <div class="dialog-row__title">
+                        <strong>{def.name}</strong>
+                      </div>
+                      <div class="dialog-row__desc">{def.description}</div>
                     </div>
                     <GameButton
                       variant="primary"
                       size="sm"
+                      class="dialog-price-btn"
                       disabled={account.gold < price}
                       disabledReason={`Need ${price}g`}
-                      onClick={() => {
-                        const res = bridge.buyItem?.(def.id, 1) ?? {
-                          ok: false,
-                          reason: 'Shop unavailable',
-                        };
-                        onFeedback(res, `Bought ${def.name} for ${price}g.`);
-                      }}
+                      onClick={() => buyItem(def.id, def.name, price)}
                     >
                       Buy ({price}g)
                     </GameButton>
@@ -120,37 +132,40 @@ export function NpcModals({
           </div>
 
           <div class="card">
-            <strong>Sell Consumables (Consumables Only)</strong>
-            <div class="stat-list">
+            <div class="dialog-toolbar">
+              <strong>Sell Consumables (Consumables Only)</strong>
+            </div>
+            <div class="dialog-list">
               {bagConsumables.length === 0 && (
-                <span class="text-muted">No consumables in your bag to sell.</span>
+                <span class="dialog-empty">
+                  No consumables in your bag to sell.
+                </span>
               )}
               {bagConsumables.map((item) => {
                 const def = ITEM_DEFINITIONS[item.defId];
                 const qty = getItemQuantity(item);
+                const sellValue = def?.sellValue ?? 1;
+                const name = def?.name ?? item.defId;
                 return (
-                  <div class="row-between" key={item.uid}>
-                    <div>
-                      <strong>
-                        {def?.name ?? item.defId}
-                        {qty > 1 ? ` x${qty}` : ''}
-                      </strong>
-                      <div class="text-muted text-small tabular-nums">
-                        Sell: {def?.sellValue ?? 1}g each
+                  <div class="dialog-row" key={item.uid}>
+                    <div class="dialog-row__main">
+                      <div class="dialog-row__title">
+                        <strong>
+                          {name}
+                          {qty > 1 ? ` x${qty}` : ''}
+                        </strong>
+                      </div>
+                      <div class="dialog-row__meta tabular-nums">
+                        Sell: {sellValue}g each
                       </div>
                     </div>
                     <GameButton
                       variant="danger"
                       size="sm"
-                      onClick={() => {
-                        const res = bridge.sellItem(item.uid, 1);
-                        onFeedback(
-                          res,
-                          `Sold 1x ${def?.name ?? 'item'} for ${def?.sellValue ?? 1}g.`
-                        );
-                      }}
+                      class="dialog-price-btn"
+                      onClick={() => sellItem(item.uid, name, sellValue)}
                     >
-                      Sell 1 ({def?.sellValue ?? 1}g)
+                      Sell 1 ({sellValue}g)
                     </GameButton>
                   </div>
                 );
@@ -162,53 +177,56 @@ export function NpcModals({
 
       {npcId === 'npc_blacksmith_kael' && (
         <>
-          <div class="row-actions" style="margin-bottom: 12px;">
-            <GameButton
-              size="sm"
-              variant={blacksmithTab === 'shop' ? 'primary' : 'default'}
-              onClick={() => setBlacksmithTab('shop')}
-            >
-              Buy / Sell Equipment
-            </GameButton>
-            <GameButton
-              size="sm"
-              variant={blacksmithTab === 'upgrade' ? 'primary' : 'default'}
-              onClick={() => setBlacksmithTab('upgrade')}
-            >
-              Upgrade with Scrolls
-            </GameButton>
+          <div class="dialog-toolbar">
+            <div class="dialog-tabs" role="group" aria-label="Blacksmith">
+              <GameButton
+                size="sm"
+                aria-pressed={blacksmithTab === 'shop'}
+                variant={blacksmithTab === 'shop' ? 'primary' : 'default'}
+                onClick={() => setBlacksmithTab('shop')}
+              >
+                Buy / Sell Equipment
+              </GameButton>
+              <GameButton
+                size="sm"
+                aria-pressed={blacksmithTab === 'upgrade'}
+                variant={blacksmithTab === 'upgrade' ? 'primary' : 'default'}
+                onClick={() => setBlacksmithTab('upgrade')}
+              >
+                Upgrade with Scrolls
+              </GameButton>
+            </div>
+            <span class="dialog-toolbar__gold tabular-nums">
+              Gold: {account.gold}g
+            </span>
           </div>
 
           {blacksmithTab === 'shop' && (
             <div class="grid-2">
               <div class="card">
-                <div class="row-between">
+                <div class="dialog-toolbar">
                   <strong>Buy Equipment</strong>
-                  <span class="text-accent tabular-nums">Gold: {account.gold}g</span>
                 </div>
-                <div class="stat-list">
+                <div class="dialog-list">
                   {BLACKSMITH_STOCK_IDS.map((defId) => {
                     const def = ITEM_DEFINITIONS[defId];
                     if (!def) return null;
                     const price = def.buyValue ?? def.sellValue * 2;
                     return (
-                      <div class="row-between" key={def.id}>
-                        <div>
-                          <strong>{def.name}</strong>
-                          <div class="text-muted text-small">{def.description}</div>
+                      <div class="dialog-row" key={def.id}>
+                        <div class="dialog-row__main">
+                          <div class="dialog-row__title">
+                            <strong>{def.name}</strong>
+                          </div>
+                          <div class="dialog-row__desc">{def.description}</div>
                         </div>
                         <GameButton
                           variant="primary"
                           size="sm"
+                          class="dialog-price-btn"
                           disabled={account.gold < price}
                           disabledReason={`Need ${price}g`}
-                          onClick={() => {
-                            const res = bridge.buyItem?.(def.id, 1) ?? {
-                              ok: false,
-                              reason: 'Shop unavailable',
-                            };
-                            onFeedback(res, `Bought ${def.name} for ${price}g.`);
-                          }}
+                          onClick={() => buyItem(def.id, def.name, price)}
                         >
                           Buy ({price}g)
                         </GameButton>
@@ -219,33 +237,36 @@ export function NpcModals({
               </div>
 
               <div class="card">
-                <strong>Sell Equipment (Equipment Only)</strong>
-                <div class="stat-list">
+                <div class="dialog-toolbar">
+                  <strong>Sell Equipment (Equipment Only)</strong>
+                </div>
+                <div class="dialog-list">
                   {bagEquipment.length === 0 && (
-                    <span class="text-muted">No equipment in your bag to sell.</span>
+                    <span class="dialog-empty">
+                      No equipment in your bag to sell.
+                    </span>
                   )}
                   {bagEquipment.map((item) => {
                     const def = ITEM_DEFINITIONS[item.defId];
+                    const name = def?.name ?? item.defId;
+                    const sellValue = def?.sellValue ?? 1;
                     return (
-                      <div class="row-between" key={item.uid}>
-                        <div>
-                          <strong>{def?.name ?? item.defId}</strong>
-                          <div class="text-muted text-small tabular-nums">
-                            Sell: {def?.sellValue ?? 1}g
+                      <div class="dialog-row" key={item.uid}>
+                        <div class="dialog-row__main">
+                          <div class="dialog-row__title">
+                            <strong>{name}</strong>
+                          </div>
+                          <div class="dialog-row__meta tabular-nums">
+                            Sell: {sellValue}g
                           </div>
                         </div>
                         <GameButton
                           variant="danger"
                           size="sm"
-                          onClick={() => {
-                            const res = bridge.sellItem(item.uid, 1);
-                            onFeedback(
-                              res,
-                              `Sold ${def?.name ?? 'equipment'} for ${def?.sellValue ?? 1}g.`
-                            );
-                          }}
+                          class="dialog-price-btn"
+                          onClick={() => sellItem(item.uid, name, sellValue)}
                         >
-                          Sell ({def?.sellValue ?? 1}g)
+                          Sell ({sellValue}g)
                         </GameButton>
                       </div>
                     );
@@ -258,73 +279,86 @@ export function NpcModals({
           {blacksmithTab === 'upgrade' && (
             <div class="card">
               <strong>Item Upgrade Forge (Placeholder)</strong>
-              <p class="text-muted text-small">
+              <p class="dialog-row__desc">
                 Scroll-based equipment upgrading is reserved for a future update.
-                You currently have {bagEquipment.length} equipment item(s) in bag and{' '}
-                {bagScrolls.reduce((sum, s) => sum + getItemQuantity(s), 0)} enhancement
-                scroll(s).
+                You currently have {bagEquipment.length} equipment item(s) in bag
+                and{' '}
+                {bagScrolls.reduce((sum, s) => sum + getItemQuantity(s), 0)}{' '}
+                enhancement scroll(s).
               </p>
-              <GameButton
-                variant="primary"
-                disabled
-                disabledReason="Upgrade logic is a placeholder (coming later)"
-              >
-                Upgrade Item (Coming Soon)
-              </GameButton>
+              <div>
+                <GameButton
+                  variant="primary"
+                  size="sm"
+                  disabled
+                  disabledReason="Upgrade logic is a placeholder (coming later)"
+                >
+                  Upgrade Item (Coming Soon)
+                </GameButton>
+              </div>
             </div>
           )}
         </>
       )}
 
       {npcId === 'npc_elder_rowan' && (
-        <div class="stat-list">
+        <div class="dialog-list">
           {turnInQuests.map((q) => (
-            <div class="card" key={q.id}>
-              <div class="row-between">
-                <strong>Ready to Turn In: {q.title}</strong>
-                <GameButton
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    const res = bridge.turnInQuest?.(q.id) ?? {
-                      ok: false,
-                      reason: 'Quest system unavailable',
-                    };
-                    onFeedback(
-                      res,
-                      `Completed "${q.title}"! (+${q.rewards.xp} XP, +${q.rewards.gold}g)`
-                    );
-                  }}
-                >
-                  Turn In
-                </GameButton>
+            <div class="dialog-row" key={q.id}>
+              <div class="dialog-row__main">
+                <div class="dialog-row__title">
+                  <span class="tag tag-ready">Ready</span>
+                  <strong>{q.title}</strong>
+                </div>
+                <div class="dialog-row__desc">{q.description}</div>
+                <div class="dialog-row__meta tabular-nums">
+                  Reward: {q.rewards.xp} XP, {q.rewards.gold}g
+                </div>
               </div>
-              <div class="text-muted text-small">{q.description}</div>
+              <GameButton
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  const res = bridge.turnInQuest?.(q.id) ?? {
+                    ok: false,
+                    reason: 'Quest system unavailable',
+                  };
+                  onFeedback(
+                    res,
+                    `Completed "${q.title}"! (+${q.rewards.xp} XP, +${q.rewards.gold}g)`
+                  );
+                }}
+              >
+                Turn In
+              </GameButton>
             </div>
           ))}
 
           {availableQuests.map((q) => (
-            <div class="card" key={q.id}>
-              <div class="row-between">
-                <strong>New Quest: {q.title}</strong>
-                <GameButton
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    const res = bridge.acceptQuest?.(q.id) ?? {
-                      ok: false,
-                      reason: 'Quest system unavailable',
-                    };
-                    onFeedback(res, `Accepted quest: ${q.title}`);
-                  }}
-                >
-                  Accept Quest
-                </GameButton>
+            <div class="dialog-row" key={q.id}>
+              <div class="dialog-row__main">
+                <div class="dialog-row__title">
+                  <span class="tag tag-new">New Quest</span>
+                  <strong>{q.title}</strong>
+                </div>
+                <div class="dialog-row__desc">{q.description}</div>
+                <div class="dialog-row__meta tabular-nums">
+                  Reward: {q.rewards.xp} XP, {q.rewards.gold}g
+                </div>
               </div>
-              <div class="text-muted text-small">{q.description}</div>
-              <div class="text-small text-accent tabular-nums">
-                Reward: {q.rewards.xp} XP, {q.rewards.gold}g
-              </div>
+              <GameButton
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  const res = bridge.acceptQuest?.(q.id) ?? {
+                    ok: false,
+                    reason: 'Quest system unavailable',
+                  };
+                  onFeedback(res, `Accepted quest: ${q.title}`);
+                }}
+              >
+                Accept Quest
+              </GameButton>
             </div>
           ))}
 
@@ -333,15 +367,21 @@ export function NpcModals({
             .map((q) => {
               const progress = char.questProgress?.[q.id];
               return (
-                <div class="card" key={q.id}>
-                  <strong>In Progress: {q.title}</strong>
-                  <div class="text-muted text-small">{q.description}</div>
-                  <div class="stat-list text-small tabular-nums">
-                    {q.objectives.map((obj) => (
-                      <div key={obj.id}>
-                        • {obj.label}: {progress?.counts[obj.id] ?? 0}/{obj.requiredCount}
-                      </div>
-                    ))}
+                <div class="dialog-row" key={q.id}>
+                  <div class="dialog-row__main">
+                    <div class="dialog-row__title">
+                      <span class="tag tag-active">Active</span>
+                      <strong>{q.title}</strong>
+                    </div>
+                    <div class="dialog-row__desc">{q.description}</div>
+                    <ul class="dialog-objectives tabular-nums">
+                      {q.objectives.map((obj) => (
+                        <li key={obj.id}>
+                          {obj.label}: {progress?.counts[obj.id] ?? 0}/
+                          {obj.requiredCount}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 </div>
               );
@@ -351,10 +391,13 @@ export function NpcModals({
             availableQuests.length === 0 &&
             activeQuests.length === 0 && (
               <div class="card">
-                <strong>All Town Guide Quests Complete!</strong>
-                <p class="text-muted text-small">
-                  You have completed Elder Rowan&apos;s starter quest chain. Explore
-                  Shattered Hollow beyond Mossy Cliff!
+                <div class="dialog-row__title">
+                  <span class="tag tag-muted">Complete</span>
+                  <strong>All Town Guide Quests Complete!</strong>
+                </div>
+                <p class="dialog-row__desc">
+                  You have completed Elder Rowan&apos;s starter quest chain.
+                  Explore Shattered Hollow beyond Mossy Cliff!
                 </p>
               </div>
             )}

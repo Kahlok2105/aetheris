@@ -15,22 +15,11 @@ export function ComponentDemo() {
   ]);
 
   return (
-    <div
-      style={{
-        padding: 'var(--ui-space-4)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 'var(--ui-space-4)',
-        maxWidth: '720px',
-        margin: '0 auto',
-        overflowY: 'auto',
-        height: '100dvh',
-      }}
-    >
+    <div class="component-demo">
       <GamePanel title="M0/M1 UI Component Fixture">
         <div class="card">
           <strong>Buttons</strong>
-          <div class="row-actions" style={{ flexWrap: 'wrap' }}>
+          <div class="row-actions component-demo__actions">
             <GameButton>Default</GameButton>
             <GameButton variant="primary">Primary</GameButton>
             <GameButton variant="danger">Danger</GameButton>
@@ -86,7 +75,7 @@ export function ComponentDemo() {
       </GamePanel>
 
       <Modal open={modalOpen} title="Sample Modal" onClose={() => setModalOpen(false)}>
-        <p style={{ margin: 0 }}>
+        <p class="component-demo__note">
           Focus is trapped inside this modal. Press Escape or Close to return focus.
         </p>
       </Modal>

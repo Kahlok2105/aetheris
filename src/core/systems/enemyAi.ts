@@ -54,6 +54,9 @@ export interface EnemyAiRuntime {
   dirCommitTimer: number;
   reOvershootCdTimer: number;
   attackCooldown: number;
+  // Sticky aggro: once the player gets close or damages this enemy, it stays
+  // aggroed until it dies and respawns.
+  aggroed: boolean;
 }
 
 export interface EnemyAiStepInput {
@@ -93,6 +96,7 @@ export function createEnemyAiRuntime(
     dirCommitTimer: 0,
     reOvershootCdTimer: 0,
     attackCooldown: 0,
+    aggroed: false,
   };
 }
 
@@ -138,7 +142,10 @@ export function stepEnemyAi(
   const dy = input.playerY - input.enemyY;
   const absDx = Math.abs(dx);
   const distToPlayer = Math.hypot(dx, dy);
-  const inAggro = distToPlayer < cfg.aggroRadiusPx;
+  if (distToPlayer < cfg.aggroRadiusPx) {
+    runtime.aggroed = true;
+  }
+  const inAggro = runtime.aggroed;
 
   const atLeftBound = input.enemyX <= input.minX + 1;
   const atRightBound = input.enemyX >= input.maxX - 1;
@@ -349,10 +356,9 @@ export function stepEnemyAi(
       runtime.vx = runtime.facing * input.moveSpeed;
     }
   } else {
-    const patrolLeft = Math.max(input.minX, input.spawnX - input.patrolRadius);
-    const patrolRight = Math.min(input.maxX, input.spawnX + input.patrolRadius);
-    if (input.enemyX >= patrolRight) runtime.facing = -1;
-    if (input.enemyX <= patrolLeft) runtime.facing = 1;
+    // Roam freely across the whole walkable area instead of staying near spawn.
+    if (input.enemyX >= input.maxX - 1) runtime.facing = -1;
+    if (input.enemyX <= input.minX + 1) runtime.facing = 1;
     runtime.vx = isAtFacingBound(runtime.facing)
       ? 0
       : runtime.facing * input.moveSpeed * cfg.patrolSpeedMult;

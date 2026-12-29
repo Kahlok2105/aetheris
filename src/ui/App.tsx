@@ -16,8 +16,8 @@ interface AppProps {
 }
 
 const ACTION_HOTKEYS = ['1', '2', '3', '4', '5', '6', '7', '8'] as const;
-// Mirrors the CSS container breakpoint in styles.css (@container hud-footer max-width: 799px).
-const FULL_HOTBAR_MIN_WIDTH = 800;
+// Mirrors the CSS container breakpoint in styles.css (@container hud-footer max-width: 899px).
+const FULL_HOTBAR_MIN_WIDTH = 900;
 
 function getHotbarSlotCount(width: number): 4 | 8 {
   return width >= FULL_HOTBAR_MIN_WIDTH ? 8 : 4;
@@ -147,7 +147,6 @@ export function App({ bridge }: AppProps) {
 
   const snapshot = bridge.getSnapshot();
   const {
-    account,
     character: char,
     stats,
     jobName,
@@ -196,11 +195,13 @@ export function App({ bridge }: AppProps) {
                 <span class="hud-dock__level tabular-nums">LV.{char.level}</span>
                 <span class="hud-dock__name">{char.name}</span>
                 <span class="hud-dock__job">{jobName}</span>
-                <span class="hud-dock__gold tabular-nums">{account.gold}g</span>
               </div>
               <div class="hud-dock__bars">
                 <ProgressBar label="HP" current={char.hp} max={stats.maxHp} tone="hp" />
                 <ProgressBar label="MP" current={char.mp} max={stats.maxMp} tone="mp" />
+              </div>
+              <div class="hud-dock__exp">
+                <ProgressBar label="XP" current={char.xp} max={xpNeeded} tone="xp" />
               </div>
             </div>
 
@@ -306,29 +307,31 @@ export function App({ bridge }: AppProps) {
               <GameButton
                 size="sm"
                 disabled
+                aria-disabled="true"
                 disabledReason="Skill tree unlocks in M2"
               >
-                Skills
+                <span class="hud-menu-btn__label">Skills</span>
+                <span class="hud-menu-btn__lock" aria-hidden="true">M2</span>
               </GameButton>
               <GameButton
                 size="sm"
                 disabled
+                aria-disabled="true"
                 disabledReason="Shared bank unlocks in M2"
               >
-                Bank
+                <span class="hud-menu-btn__label">Bank</span>
+                <span class="hud-menu-btn__lock" aria-hidden="true">M2</span>
               </GameButton>
               <GameButton
                 size="sm"
                 disabled
+                aria-disabled="true"
                 disabledReason="Idle assignments unlock in M3"
               >
-                Idle
+                <span class="hud-menu-btn__label">Idle</span>
+                <span class="hud-menu-btn__lock" aria-hidden="true">M3</span>
               </GameButton>
             </div>
-          </div>
-
-          <div class="hud-dock__exp">
-            <ProgressBar label="XP" current={char.xp} max={xpNeeded} tone="xp" />
           </div>
         </div>
       </footer>

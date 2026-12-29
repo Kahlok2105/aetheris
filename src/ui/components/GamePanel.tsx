@@ -15,7 +15,7 @@ export function GamePanel({
   children,
 }: GamePanelProps) {
   return (
-    <div class="ui-panel" onClick={(e) => e.stopPropagation()}>
+    <div class="ui-panel" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
       <div class="ui-panel__header">
         <h2 id={titleId} class="ui-panel__title">
           {title}
