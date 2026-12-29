@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SKILL_DEFINITIONS } from '../../core/data/classes';
+import { ACTIVE_CLASS_SKILLS } from '../../core/data/skills';
 import { GameStore } from '../../core/store/gameStore';
 import { addItemToBag, createItemInstance } from '../../core/systems/inventory';
 import { acceptQuest } from '../../core/systems/quests';
@@ -52,6 +52,7 @@ function createMockBridge(
     activateSkill: ReturnType<typeof vi.fn>;
     equipItem: ReturnType<typeof vi.fn>;
     equipPotionToHotbar: ReturnType<typeof vi.fn>;
+    equipSkillToHotbar: ReturnType<typeof vi.fn>;
     unequipSlot: ReturnType<typeof vi.fn>;
     sellItem: ReturnType<typeof vi.fn>;
     depositToBank: ReturnType<typeof vi.fn>;
@@ -60,6 +61,7 @@ function createMockBridge(
     acceptQuest: ReturnType<typeof vi.fn>;
     turnInQuest: ReturnType<typeof vi.fn>;
     allocateAttribute: ReturnType<typeof vi.fn>;
+    allocateSkillPoint: ReturnType<typeof vi.fn>;
     resetProfile: ReturnType<typeof vi.fn>;
     setTouchDirection: ReturnType<typeof vi.fn>;
     triggerJump: ReturnType<typeof vi.fn>;
@@ -73,6 +75,7 @@ function createMockBridge(
     activateSkill: vi.fn(() => ({ ok: true })),
     equipItem: vi.fn(() => ({ ok: true })),
     equipPotionToHotbar: vi.fn(() => ({ ok: true })),
+    equipSkillToHotbar: vi.fn(() => ({ ok: true })),
     unequipSlot: vi.fn(() => ({ ok: true })),
     sellItem: vi.fn(() => ({ ok: true })),
     depositToBank: vi.fn(() => ({ ok: true })),
@@ -81,6 +84,7 @@ function createMockBridge(
     acceptQuest: vi.fn(() => ({ ok: true })),
     turnInQuest: vi.fn(() => ({ ok: true })),
     allocateAttribute: vi.fn(() => ({ ok: true })),
+    allocateSkillPoint: vi.fn(() => ({ ok: true })),
     resetProfile: vi.fn(() => ({ ok: true })),
     setTouchDirection: vi.fn(),
     triggerJump: vi.fn(),
@@ -94,12 +98,12 @@ function createMockBridge(
       character: char,
       stats,
       className: 'Vanguard',
-      jobName: 'Squire',
+      jobName: 'Novice',
       xpNeeded: xpForNextLevel(char.level),
       mapName: 'Training Meadow',
       hotbarSkills: [
-        SKILL_DEFINITIONS.vg_cleave,
-        SKILL_DEFINITIONS.vg_dash,
+        ACTIVE_CLASS_SKILLS.cleave,
+        ACTIVE_CLASS_SKILLS.quick_step,
       ],
       cooldowns: {},
       ...overrides,
@@ -109,6 +113,7 @@ function createMockBridge(
     activateSkill: spies.activateSkill,
     equipItem: spies.equipItem,
     equipPotionToHotbar: spies.equipPotionToHotbar,
+    equipSkillToHotbar: spies.equipSkillToHotbar,
     unequipSlot: spies.unequipSlot,
     sellItem: spies.sellItem,
     depositToBank: spies.depositToBank,
@@ -117,6 +122,7 @@ function createMockBridge(
     acceptQuest: spies.acceptQuest,
     turnInQuest: spies.turnInQuest,
     allocateAttribute: spies.allocateAttribute,
+    allocateSkillPoint: spies.allocateSkillPoint,
     resetProfile: spies.resetProfile,
     setTouchDirection: spies.setTouchDirection,
     triggerJump: spies.triggerJump,
@@ -429,7 +435,7 @@ describe('M1 HUD & Modal Integration', () => {
     const dialog = screen.getByRole('dialog');
 
     expect(dialog.textContent).toContain('Lv. 1');
-    expect(dialog.textContent).toContain('Vanguard · Squire');
+    expect(dialog.textContent).toContain('Vanguard · Novice');
     expect(dialog.textContent).toContain('Offense');
     expect(dialog.textContent).toContain('Defense & Mobility');
     expect(dialog.textContent).toContain('Resource & CDR');
@@ -536,5 +542,52 @@ describe('M1 HUD & Modal Integration', () => {
     fireEvent.focus(bankSlot);
     fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }));
     expect(spies.withdrawFromBank).toHaveBeenCalledWith(bankItem.uid);
+  });
+
+  it('opens Skills window from HUD, defaults to Novice/Warrior job tab, shows Shield Bash offhand note, and assigns active skills without passive Assign', () => {
+    const store = new GameStore();
+    const char = store.getActiveCharacter();
+    char.jobTier = 1;
+    char.jobId = 'vanguard_1';
+    char.unspentSkillPoints = 2;
+    const { bridge, spies } = createMockBridge({
+      character: char,
+      hotbarEntries: [
+        { kind: 'skill', skill: ACTIVE_CLASS_SKILLS.cleave },
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+      ],
+    });
+
+    render(<App bridge={bridge} />);
+    fireEvent.click(screen.getByRole('button', { name: /Skills/i }));
+    const dialog = screen.getByRole('dialog');
+
+    expect(dialog.textContent).toContain('SP: 2');
+    expect(dialog.textContent).toContain('Cleave');
+    expect(dialog.textContent).toContain('Shield Bash');
+    expect(dialog.textContent).toContain('Requires Shield in Offhand');
+    expect(dialog.textContent).toContain('Tenacity');
+    expect(dialog.textContent).toContain('[1]');
+
+    // Only Cleave has rank > 0 among Warrior active skills, so only 1 Assign button exists (none on Tenacity passive)
+    const assignBtns = screen.getAllByRole('button', { name: 'Assign' });
+    expect(assignBtns).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Cleave rank' }));
+    expect(spies.allocateSkillPoint).toHaveBeenCalledWith('cleave');
+
+    fireEvent.click(assignBtns[0]);
+    fireEvent.click(screen.getByRole('button', { name: /\[3\]/i }));
+    expect(spies.equipSkillToHotbar).toHaveBeenCalledWith('cleave', 2);
+
+    // Upcoming Tier 2 tab shows locked/upcoming cue instead of hiding
+    fireEvent.click(screen.getByRole('tab', { name: /Templar/i }));
+    expect(dialog.textContent).toContain('Upcoming');
   });
 });

@@ -1,5 +1,9 @@
-import { SKILL_DEFINITIONS } from '../data/classes';
 import { ITEM_DEFINITIONS } from '../data/items';
+import {
+  getActiveSkillById,
+  getSkillById,
+  getSkillsForClassId,
+} from '../data/skills';
 import type {
   AccountState,
   ActionResult,
@@ -220,14 +224,8 @@ export function buyShopItem(
 
 export function getDefaultHotbar(char: CharacterState): HotbarEntry[] {
   const slots: HotbarEntry[] = Array.from({ length: HOTBAR_SIZE }, () => null);
-  const classSkills = Object.values(SKILL_DEFINITIONS)
-    .filter(
-      (s) =>
-        s.id !== 'tutorial_world_ender' &&
-        s.classId === char.classId &&
-        s.type !== 'passive' &&
-        (char.skillRanks[s.id] ?? 0) > 0
-    )
+  const classSkills = getSkillsForClassId(char.classId)
+    .filter((s) => s.kind !== 'passive' && (char.skillRanks[s.id] ?? 0) > 0)
     .slice(0, 2);
 
   classSkills.forEach((sk, i) => {
@@ -253,6 +251,36 @@ export function ensureCharacterHotbar(char: CharacterState): HotbarEntry[] {
     }
   }
   return char.hotbar;
+}
+
+export function equipSkillToHotbar(
+  char: CharacterState,
+  skillId: string,
+  slotIndex: number
+): ActionResult {
+  if (slotIndex < 0 || slotIndex >= HOTBAR_SIZE) {
+    return { ok: false, reason: 'Invalid hotbar slot.' };
+  }
+  const anySkill = getSkillById(skillId);
+  if (!anySkill) {
+    return { ok: false, reason: 'Unknown skill.' };
+  }
+  if (anySkill.kind === 'passive') {
+    return {
+      ok: false,
+      reason: 'Passive skills cannot be assigned to the hotbar.',
+    };
+  }
+  const activeSkill = getActiveSkillById(skillId);
+  if (!activeSkill) {
+    return { ok: false, reason: 'Unknown active skill.' };
+  }
+  if ((char.skillRanks[skillId] ?? 0) <= 0) {
+    return { ok: false, reason: `Learn ${activeSkill.name} before assigning it.` };
+  }
+  const hotbar = ensureCharacterHotbar(char);
+  hotbar[slotIndex] = { kind: 'skill', id: skillId };
+  return { ok: true };
 }
 
 export function equipConsumableToHotbar(

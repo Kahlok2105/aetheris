@@ -1,10 +1,12 @@
 import { CLASS_CONFIGS } from '../data/classes';
+import { getSkillById } from '../data/skills';
 import {
   ALL_EQUIP_SLOTS,
   type AccountState,
   type CharacterState,
   type ClassId,
   type EquipSlot,
+  type HotbarEntry,
   type IdleActivityType,
   type ItemInstance,
   type OfflineReport,
@@ -29,9 +31,9 @@ export function createCharacter(
 
   // M1 starts with 2 manually activated skills + tutorial World Ender skill
   const starterSkillsMap: Record<ClassId, Record<string, number>> = {
-    vanguard: { vg_cleave: 1, vg_dash: 1, tutorial_world_ender: 1 },
-    marksman: { mk_piercing_shot: 1, mk_backstep: 1, tutorial_world_ender: 1 },
-    arcanist: { ar_arcane_bolt: 1, ar_blink: 1, tutorial_world_ender: 1 },
+    vanguard: { cleave: 1, quick_step: 1, tutorial_world_ender: 1 },
+    marksman: { double_shot: 1, backflip: 1, tutorial_world_ender: 1 },
+    arcanist: { arcane_bolt: 1, blink: 1, tutorial_world_ender: 1 },
   };
 
   const char: CharacterState = {
@@ -93,6 +95,30 @@ export function createInitialAccount(nowMs: number = Date.now()): AccountState {
   };
 }
 
+// Read-only save migration map for legacy M1 skill IDs (never exported as a registry)
+const LEGACY_SKILL_ID_MAP: Record<string, string> = {
+  vg_cleave: 'cleave',
+  vg_dash: 'quick_step',
+  vg_ground_slam: 'shield_bash',
+  vg_branch_iron: 'tenacity',
+  vg_branch_frenzy: 'tenacity',
+  mk_piercing_shot: 'pinning_arrow',
+  mk_backstep: 'backflip',
+  mk_arrow_rain: 'double_shot',
+  mk_branch_hawk: 'dexterity',
+  mk_branch_gale: 'dexterity',
+  ar_arcane_bolt: 'arcane_bolt',
+  ar_blink: 'blink',
+  ar_nova: 'frost_ring',
+  ar_branch_ember: 'mental_fortitude',
+  ar_branch_ward: 'mental_fortitude',
+};
+
+function normalizeSkillId(rawId: string): string | null {
+  const mapped = LEGACY_SKILL_ID_MAP[rawId] ?? rawId;
+  return getSkillById(mapped) ? mapped : null;
+}
+
 export function serializeAccount(account: AccountState): string {
   return JSON.stringify(account);
 }
@@ -110,7 +136,7 @@ export function deserializeAccount(raw: string): AccountState | null {
       return null;
     }
     // Normalize older saves: keep known equipment slots (offhand is optional),
-    // drop unknown slot keys, and default missing containers instead of crashing.
+    // drop unknown slot keys, migrate legacy skill IDs, and default missing containers.
     for (const ch of parsed.characters) {
       if (!ch || typeof ch !== 'object') return null;
       const normalized: Partial<Record<EquipSlot, ItemInstance>> = {};
@@ -123,6 +149,34 @@ export function deserializeAccount(raw: string): AccountState | null {
       }
       ch.equipment = normalized;
       if (!Array.isArray(ch.bag)) ch.bag = [];
+
+      const normalizedSkills: Record<string, number> = {};
+      if (ch.skillRanks && typeof ch.skillRanks === 'object') {
+        for (const [rawId, rank] of Object.entries(ch.skillRanks)) {
+          if (typeof rank !== 'number' || rank <= 0) continue;
+          const nextId = normalizeSkillId(rawId);
+          if (nextId) {
+            normalizedSkills[nextId] = Math.max(normalizedSkills[nextId] ?? 0, rank);
+          }
+        }
+      }
+      ch.skillRanks = normalizedSkills;
+
+      if (Array.isArray(ch.hotbar)) {
+        ch.hotbar = ch.hotbar.map((entry): HotbarEntry => {
+          if (!entry || typeof entry !== 'object') return null;
+          if (entry.kind === 'skill') {
+            const nextId = normalizeSkillId(entry.id);
+            const def = nextId ? getSkillById(nextId) : undefined;
+            if (!nextId || !def || def.kind === 'passive') return null;
+            return { kind: 'skill', id: nextId };
+          }
+          if (entry.kind === 'consumable' && typeof entry.defId === 'string') {
+            return entry;
+          }
+          return null;
+        });
+      }
     }
     return parsed;
   } catch {

@@ -15,7 +15,8 @@ export interface SkillSlotProps {
 
 function renderSkillIcon(skillId?: string, name?: string) {
   switch (skillId) {
-    case 'vg_cleave':
+    case 'cleave':
+    case 'power_strike':
       return (
         <svg viewBox="0 0 24 24" class="skill-slot__svg" aria-hidden="true">
           <path
@@ -25,7 +26,9 @@ function renderSkillIcon(skillId?: string, name?: string) {
           <path d="M14 5L19 4L18 9" stroke="currentColor" stroke-width="1.8" fill="none" />
         </svg>
       );
-    case 'vg_dash':
+    case 'shield_bash':
+    case 'iron_guard':
+    case 'quick_step':
       return (
         <svg viewBox="0 0 24 24" class="skill-slot__svg" aria-hidden="true">
           <path
@@ -49,15 +52,17 @@ function renderSkillIcon(skillId?: string, name?: string) {
           />
         </svg>
       );
-    case 'mk_piercing_shot':
-    case 'mk_backstep':
+    case 'double_shot':
+    case 'pinning_arrow':
+    case 'backflip':
       return (
         <svg viewBox="0 0 24 24" class="skill-slot__svg" aria-hidden="true">
           <path d="M4 20L19 5M14 5H19V10" stroke="currentColor" stroke-width="2" fill="none" />
         </svg>
       );
-    case 'ar_arcane_bolt':
-    case 'ar_blink':
+    case 'arcane_bolt':
+    case 'frost_ring':
+    case 'blink':
       return (
         <svg viewBox="0 0 24 24" class="skill-slot__svg" aria-hidden="true">
           <path

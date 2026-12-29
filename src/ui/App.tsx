@@ -307,12 +307,10 @@ export function App({ bridge }: AppProps) {
               </GameButton>
               <GameButton
                 size="sm"
-                disabled
-                aria-disabled="true"
-                disabledReason="Skill tree unlocks in M2"
+                onClick={() => setActiveModal('skills')}
               >
-                <span class="hud-menu-btn__label">Skills</span>
-                <span class="hud-menu-btn__lock" aria-hidden="true">M2</span>
+                Skills
+                {char.unspentSkillPoints > 0 ? ` (+${char.unspentSkillPoints})` : ''}
               </GameButton>
               <GameButton
                 size="sm"

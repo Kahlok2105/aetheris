@@ -1771,6 +1771,174 @@ body,
   }
 }
 
+/* Skills Window (tokens-only, scrollable inside .ui-panel__body) */
+.skills-modal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+}
+
+.skills-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  flex-wrap: wrap;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  background: var(--ui-panel-raised);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  box-shadow: var(--ui-shadow-bevel);
+}
+
+.skills-header__left {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-0-5);
+}
+
+.skills-sp-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--ui-space-0-5) var(--ui-space-2);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-accent-fill);
+  color: var(--ui-accent-ink);
+  font-size: var(--ui-text-xs);
+  font-weight: 800;
+}
+
+.skills-job-tabs {
+  display: flex;
+  gap: var(--ui-space-1);
+  overflow-x: auto;
+  padding-bottom: var(--ui-space-1);
+  scrollbar-width: thin;
+}
+
+.skills-job-tab {
+  flex: 0 0 auto;
+  min-height: var(--ui-touch-min);
+  padding: var(--ui-space-1) var(--ui-space-2);
+  border-radius: var(--ui-radius-sm);
+  border: 1px solid var(--ui-border-strong);
+  background: var(--ui-panel-raised);
+  color: var(--ui-text);
+  font-size: var(--ui-text-xs);
+  font-weight: 700;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: pointer;
+}
+
+.skills-job-tab--active {
+  background: var(--ui-accent-fill);
+  border-color: var(--ui-accent-fill-hover);
+  color: var(--ui-accent-ink);
+}
+
+.skills-job-tab--upcoming {
+  border-style: dashed;
+  background: var(--ui-bg-sunken);
+  color: var(--ui-text-muted);
+  opacity: 0.78;
+}
+
+.skills-job-tab--upcoming.skills-job-tab--active {
+  background: var(--ui-panel);
+  border-color: var(--ui-accent);
+  color: var(--ui-text);
+  opacity: 1;
+}
+
+.skills-job-tab__tier {
+  font-size: var(--ui-text-3xs);
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.skills-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+}
+
+.skill-card--upcoming {
+  opacity: 0.72;
+}
+
+.skill-card--passive {
+  border-style: dashed;
+}
+
+.skill-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  flex-wrap: wrap;
+}
+
+.skill-card__title {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  flex-wrap: wrap;
+}
+
+.skill-card__bound {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--ui-space-1);
+  border-radius: var(--ui-radius-sm);
+  border: 1px solid var(--ui-accent);
+  background: var(--ui-warning-bg);
+  color: var(--ui-accent-text);
+  font-size: var(--ui-text-3xs);
+  font-weight: 800;
+}
+
+.skill-card__rank {
+  font-size: var(--ui-text-xs);
+  font-weight: 700;
+  color: var(--ui-text-muted);
+}
+
+.skill-card__meta {
+  font-size: var(--ui-text-xs);
+  color: var(--ui-info);
+  font-weight: 600;
+}
+
+.skill-card__desc {
+  font-size: var(--ui-text-xs);
+  color: var(--ui-text-muted);
+  line-height: 1.35;
+}
+
+.skill-card__warn {
+  font-size: var(--ui-text-xs);
+  color: var(--ui-warning);
+  background: var(--ui-warning-bg);
+  border: 1px solid var(--ui-accent);
+  border-radius: var(--ui-radius-sm);
+  padding: var(--ui-space-1) var(--ui-space-2);
+  font-weight: 600;
+}
+
+.skill-card__actions {
+  display: flex;
+  gap: var(--ui-space-2);
+  padding-top: var(--ui-space-1);
+}
+
+.skill-card__actions .ui-btn {
+  min-height: var(--ui-touch-min);
+}
+
 /* Compact dialog rows (shops, quests, equipment) */
 .dialog-list {
   display: flex;

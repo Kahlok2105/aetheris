@@ -13,8 +13,9 @@ import { GameButton } from './GameButton';
 import { ItemGrid } from './ItemGrid';
 import { Modal } from './Modal';
 import { ProgressBar } from './ProgressBar';
+import { SkillsModal } from './SkillsModal';
 
-export type ModalTab = 'none' | 'character' | 'inventory';
+export type ModalTab = 'none' | 'character' | 'inventory' | 'skills';
 type MobileEquipPane = 'equipped' | 'bag';
 type PaperdollSlotId = EquipSlot;
 
@@ -133,7 +134,11 @@ export function GameModals({
     : undefined;
 
   const title =
-    tab === 'character' ? `${char.name} — ${className}` : 'Equipment';
+    tab === 'character'
+      ? `${char.name} — ${className}`
+      : tab === 'skills'
+        ? 'Skills'
+        : 'Equipment';
 
   const pendingSellItem = pendingSellUid
     ? char.bag.find((i) => i.uid === pendingSellUid)
@@ -595,6 +600,13 @@ export function GameModals({
             </div>
           </div>
         </>
+      )}
+      {tab === 'skills' && (
+        <SkillsModal
+          bridge={bridge}
+          snapshot={snapshot}
+          onFeedback={onFeedback}
+        />
       )}
     </Modal>
   );

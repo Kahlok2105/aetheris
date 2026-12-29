@@ -1,4 +1,213 @@
-import type { ClassId, JobDefinition, SkillDefinition } from '../models/types';
+import type {
+  AttributeStats,
+  ClassId,
+  JobDefinition,
+} from '../models/types';
+
+export type ClassNodeId =
+  | 'novice'
+  | 'warrior'
+  | 'templar'
+  | 'seraph'
+  | 'berserker'
+  | 'juggernaut'
+  | 'scout'
+  | 'ranger'
+  | 'marksman'
+  | 'assassin'
+  | 'phantom'
+  | 'mage'
+  | 'sorcerer'
+  | 'archmage'
+  | 'naturalist'
+  | 'druid';
+
+export interface ClassTreeNode {
+  id: ClassNodeId;
+  name: string;
+  tier: 0 | 1 | 2 | 3;
+  parentId: ClassNodeId | null;
+  primaryStats: Array<keyof AttributeStats>;
+  allowedWeaponTags: string[];
+  allowedOffhandTags: string[];
+  passiveId?: string;
+  implemented: boolean;
+}
+
+export const CLASS_TREE: Record<ClassNodeId, ClassTreeNode> = {
+  novice: {
+    id: 'novice',
+    name: 'Novice',
+    tier: 0,
+    parentId: null,
+    primaryStats: ['strength', 'agility', 'vitality'],
+    allowedWeaponTags: ['sword', 'dagger', 'bow', 'staff', 'wand'],
+    allowedOffhandTags: ['shield'],
+    implemented: true,
+  },
+
+  // === WARRIOR BRANCH ===
+  warrior: {
+    id: 'warrior',
+    name: 'Warrior',
+    tier: 1,
+    parentId: 'novice',
+    primaryStats: ['strength', 'vitality'],
+    allowedWeaponTags: ['sword', 'greatsword'],
+    allowedOffhandTags: ['shield'],
+    passiveId: 'tenacity',
+    implemented: true,
+  },
+  templar: {
+    id: 'templar',
+    name: 'Templar',
+    tier: 2,
+    parentId: 'warrior',
+    primaryStats: ['strength', 'vitality', 'wisdom'],
+    allowedWeaponTags: ['sword', 'mace'],
+    allowedOffhandTags: ['shield'],
+    implemented: false,
+  },
+  seraph: {
+    id: 'seraph',
+    name: 'Seraph',
+    tier: 3,
+    parentId: 'templar',
+    primaryStats: ['strength', 'vitality', 'wisdom'],
+    allowedWeaponTags: ['sword', 'mace'],
+    allowedOffhandTags: ['shield'],
+    implemented: false,
+  },
+  berserker: {
+    id: 'berserker',
+    name: 'Berserker',
+    tier: 2,
+    parentId: 'warrior',
+    primaryStats: ['strength', 'luck'],
+    allowedWeaponTags: ['greatsword', 'axe'],
+    allowedOffhandTags: [],
+    implemented: false,
+  },
+  juggernaut: {
+    id: 'juggernaut',
+    name: 'Juggernaut',
+    tier: 3,
+    parentId: 'berserker',
+    primaryStats: ['strength', 'vitality', 'luck'],
+    allowedWeaponTags: ['greatsword', 'axe'],
+    allowedOffhandTags: [],
+    implemented: false,
+  },
+
+  // === SCOUT BRANCH ===
+  scout: {
+    id: 'scout',
+    name: 'Scout',
+    tier: 1,
+    parentId: 'novice',
+    primaryStats: ['agility', 'luck'],
+    allowedWeaponTags: ['bow', 'dagger'],
+    allowedOffhandTags: ['quiver', 'dagger'],
+    passiveId: 'dexterity',
+    implemented: false,
+  },
+  ranger: {
+    id: 'ranger',
+    name: 'Ranger',
+    tier: 2,
+    parentId: 'scout',
+    primaryStats: ['agility', 'luck'],
+    allowedWeaponTags: ['bow', 'crossbow'],
+    allowedOffhandTags: ['quiver'],
+    implemented: false,
+  },
+  marksman: {
+    id: 'marksman',
+    name: 'Marksman',
+    tier: 3,
+    parentId: 'ranger',
+    primaryStats: ['agility', 'luck'],
+    allowedWeaponTags: ['bow', 'crossbow'],
+    allowedOffhandTags: ['quiver'],
+    implemented: false,
+  },
+  assassin: {
+    id: 'assassin',
+    name: 'Assassin',
+    tier: 2,
+    parentId: 'scout',
+    primaryStats: ['agility', 'luck'],
+    allowedWeaponTags: ['dagger'],
+    allowedOffhandTags: ['dagger'],
+    implemented: false,
+  },
+  phantom: {
+    id: 'phantom',
+    name: 'Phantom',
+    tier: 3,
+    parentId: 'assassin',
+    primaryStats: ['agility', 'luck'],
+    allowedWeaponTags: ['dagger'],
+    allowedOffhandTags: ['dagger'],
+    implemented: false,
+  },
+
+  // === MAGE BRANCH ===
+  mage: {
+    id: 'mage',
+    name: 'Mage',
+    tier: 1,
+    parentId: 'novice',
+    primaryStats: ['wisdom', 'luck'],
+    allowedWeaponTags: ['staff', 'wand'],
+    allowedOffhandTags: ['focus', 'tome'],
+    passiveId: 'mental_fortitude',
+    implemented: false,
+  },
+  sorcerer: {
+    id: 'sorcerer',
+    name: 'Sorcerer',
+    tier: 2,
+    parentId: 'mage',
+    primaryStats: ['wisdom', 'luck'],
+    allowedWeaponTags: ['staff', 'wand'],
+    allowedOffhandTags: ['focus', 'tome'],
+    implemented: false,
+  },
+  archmage: {
+    id: 'archmage',
+    name: 'Archmage',
+    tier: 3,
+    parentId: 'sorcerer',
+    primaryStats: ['wisdom', 'luck'],
+    allowedWeaponTags: ['staff', 'wand'],
+    allowedOffhandTags: ['focus', 'tome'],
+    implemented: false,
+  },
+  naturalist: {
+    id: 'naturalist',
+    name: 'Naturalist',
+    tier: 2,
+    parentId: 'mage',
+    primaryStats: ['wisdom', 'vitality'],
+    allowedWeaponTags: ['staff', 'totem'],
+    allowedOffhandTags: ['focus'],
+    implemented: false,
+  },
+  druid: {
+    id: 'druid',
+    name: 'Druid',
+    tier: 3,
+    parentId: 'naturalist',
+    primaryStats: ['wisdom', 'vitality'],
+    allowedWeaponTags: ['staff', 'totem'],
+    allowedOffhandTags: ['focus'],
+    implemented: false,
+  },
+};
+
+// TODO(M3): Legacy compatibility shims (CLASS_CONFIGS, JOB_DEFINITIONS) —
+// treat as read-only until M3 migrates off them to CLASS_TREE and src/core/data/skills.ts.
 
 export interface ClassBaseConfig {
   id: ClassId;
@@ -72,16 +281,16 @@ export const JOB_DEFINITIONS: Record<string, JobDefinition> = {
   // Vanguard path
   vanguard_0: {
     id: 'vanguard_0',
-    name: 'Squire',
+    name: 'Novice',
     classId: 'vanguard',
     tier: 0,
     requiredLevel: 1,
-    description: 'Apprentice warrior learning stance and cleave fundamentals.',
+    description: 'Apprentice adventurer learning stance and strike fundamentals.',
     bonuses: {},
   },
   vanguard_1: {
     id: 'vanguard_1',
-    name: 'Knight-Errant',
+    name: 'Warrior',
     classId: 'vanguard',
     tier: 1,
     requiredLevel: 10,
@@ -113,16 +322,16 @@ export const JOB_DEFINITIONS: Record<string, JobDefinition> = {
   // Marksman path
   marksman_0: {
     id: 'marksman_0',
-    name: 'Scout',
+    name: 'Novice',
     classId: 'marksman',
     tier: 0,
     requiredLevel: 1,
-    description: 'Nimble bowman learning spacing and steady aim.',
+    description: 'Nimble apprentice learning spacing and steady aim.',
     bonuses: {},
   },
   marksman_1: {
     id: 'marksman_1',
-    name: 'Ranger',
+    name: 'Scout',
     classId: 'marksman',
     tier: 1,
     requiredLevel: 10,
@@ -154,7 +363,7 @@ export const JOB_DEFINITIONS: Record<string, JobDefinition> = {
   // Arcanist path
   arcanist_0: {
     id: 'arcanist_0',
-    name: 'Initiate',
+    name: 'Novice',
     classId: 'arcanist',
     tier: 0,
     requiredLevel: 1,
@@ -163,7 +372,7 @@ export const JOB_DEFINITIONS: Record<string, JobDefinition> = {
   },
   arcanist_1: {
     id: 'arcanist_1',
-    name: 'Spellweaver',
+    name: 'Mage',
     classId: 'arcanist',
     tier: 1,
     requiredLevel: 10,
@@ -190,260 +399,5 @@ export const JOB_DEFINITIONS: Record<string, JobDefinition> = {
     parentJobId: 'arcanist_1',
     description: '2nd Job Branch: Temporal slows and rapid spell cadence.',
     bonuses: { maxMp: 60, attackSpeed: 0.22, evasion: 0.06 },
-  },
-};
-
-export const SKILL_DEFINITIONS: Record<string, SkillDefinition> = {
-  // === VANGUARD ===
-  vg_cleave: {
-    id: 'vg_cleave',
-    name: 'Crescent Cleave',
-    classId: 'vanguard',
-    requiredJobTier: 0,
-    type: 'active',
-    maxRank: 5,
-    mpCost: 8,
-    cooldownSec: 3.5,
-    damageMultiplier: 1.75,
-    rangePx: 95,
-    knockbackPx: 90,
-    description: 'Wide sweeping slash hitting all enemies in front.',
-  },
-  vg_dash: {
-    id: 'vg_dash',
-    name: 'Shield Rush',
-    classId: 'vanguard',
-    requiredJobTier: 0,
-    type: 'mobility',
-    maxRank: 3,
-    mpCost: 6,
-    cooldownSec: 4.5,
-    damageMultiplier: 1.1,
-    rangePx: 140,
-    knockbackPx: 110,
-    description: 'Surge forward, knocking enemies back.',
-  },
-  vg_branch_iron: {
-    id: 'vg_branch_iron',
-    name: 'Iron Resolve',
-    classId: 'vanguard',
-    requiredJobTier: 0,
-    type: 'passive',
-    maxRank: 3,
-    prerequisiteSkillId: 'vg_cleave',
-    mutuallyExclusiveWith: 'vg_branch_frenzy',
-    mpCost: 0,
-    cooldownSec: 0,
-    damageMultiplier: 0,
-    rangePx: 0,
-    knockbackPx: 0,
-    description: 'Branch A: +4 Defense and +15 Max HP per rank.',
-    passiveEffect: { statKey: 'defense', perRank: 4 },
-  },
-  vg_branch_frenzy: {
-    id: 'vg_branch_frenzy',
-    name: 'Battle Frenzy',
-    classId: 'vanguard',
-    requiredJobTier: 0,
-    type: 'passive',
-    maxRank: 3,
-    prerequisiteSkillId: 'vg_cleave',
-    mutuallyExclusiveWith: 'vg_branch_iron',
-    mpCost: 0,
-    cooldownSec: 0,
-    damageMultiplier: 0,
-    rangePx: 0,
-    knockbackPx: 0,
-    description: 'Branch B: +3 Attack per rank (mutually exclusive with Iron Resolve).',
-    passiveEffect: { statKey: 'attack', perRank: 3 },
-  },
-  vg_ground_slam: {
-    id: 'vg_ground_slam',
-    name: 'Earthshaker Slam',
-    classId: 'vanguard',
-    requiredJobTier: 1,
-    type: 'active',
-    maxRank: 5,
-    prerequisiteSkillId: 'vg_cleave',
-    mpCost: 14,
-    cooldownSec: 6.5,
-    damageMultiplier: 2.35,
-    rangePx: 130,
-    knockbackPx: 140,
-    description: '1st Job: Smash the platform, dealing heavy AoE shockwave damage.',
-  },
-
-  // === MARKSMAN ===
-  mk_piercing_shot: {
-    id: 'mk_piercing_shot',
-    name: 'Piercing Arrow',
-    classId: 'marksman',
-    requiredJobTier: 0,
-    type: 'active',
-    maxRank: 5,
-    mpCost: 8,
-    cooldownSec: 3.0,
-    damageMultiplier: 1.7,
-    rangePx: 320,
-    knockbackPx: 60,
-    description: 'Fire a high-velocity bolt that pierces through enemies.',
-  },
-  mk_backstep: {
-    id: 'mk_backstep',
-    name: 'Vault Backstep',
-    classId: 'marksman',
-    requiredJobTier: 0,
-    type: 'mobility',
-    maxRank: 3,
-    mpCost: 6,
-    cooldownSec: 4.0,
-    damageMultiplier: 0.9,
-    rangePx: 150,
-    knockbackPx: 70,
-    description: 'Leap backward out of melee danger while firing a light shot.',
-  },
-  mk_branch_hawk: {
-    id: 'mk_branch_hawk',
-    name: 'Hawkeye Focus',
-    classId: 'marksman',
-    requiredJobTier: 0,
-    type: 'passive',
-    maxRank: 3,
-    prerequisiteSkillId: 'mk_piercing_shot',
-    mutuallyExclusiveWith: 'mk_branch_gale',
-    mpCost: 0,
-    cooldownSec: 0,
-    damageMultiplier: 0,
-    rangePx: 0,
-    knockbackPx: 0,
-    description: 'Branch A: +4% Crit Chance per rank.',
-    passiveEffect: { statKey: 'critChance', perRank: 0.04 },
-  },
-  mk_branch_gale: {
-    id: 'mk_branch_gale',
-    name: 'Gale Draw',
-    classId: 'marksman',
-    requiredJobTier: 0,
-    type: 'passive',
-    maxRank: 3,
-    prerequisiteSkillId: 'mk_piercing_shot',
-    mutuallyExclusiveWith: 'mk_branch_hawk',
-    mpCost: 0,
-    cooldownSec: 0,
-    damageMultiplier: 0,
-    rangePx: 0,
-    knockbackPx: 0,
-    description: 'Branch B: +0.10 Attack Speed per rank (mutually exclusive with Hawkeye).',
-    passiveEffect: { statKey: 'attackSpeed', perRank: 0.1 },
-  },
-  mk_arrow_rain: {
-    id: 'mk_arrow_rain',
-    name: 'Skyfall Volley',
-    classId: 'marksman',
-    requiredJobTier: 1,
-    type: 'active',
-    maxRank: 5,
-    prerequisiteSkillId: 'mk_piercing_shot',
-    mpCost: 15,
-    cooldownSec: 7.0,
-    damageMultiplier: 2.2,
-    rangePx: 260,
-    knockbackPx: 40,
-    description: '1st Job: Rain arrows across a wide area ahead.',
-  },
-
-  // === ARCANIST ===
-  ar_arcane_bolt: {
-    id: 'ar_arcane_bolt',
-    name: 'Starlight Blast',
-    classId: 'arcanist',
-    requiredJobTier: 0,
-    type: 'active',
-    maxRank: 5,
-    mpCost: 10,
-    cooldownSec: 3.0,
-    damageMultiplier: 1.85,
-    rangePx: 240,
-    knockbackPx: 75,
-    description: 'Launch an unstable astral orb that detonates on impact.',
-  },
-  ar_blink: {
-    id: 'ar_blink',
-    name: 'Phase Blink',
-    classId: 'arcanist',
-    requiredJobTier: 0,
-    type: 'mobility',
-    maxRank: 3,
-    mpCost: 8,
-    cooldownSec: 4.5,
-    damageMultiplier: 0,
-    rangePx: 170,
-    knockbackPx: 0,
-    description: 'Teleport a short distance in your facing direction.',
-  },
-  ar_branch_ember: {
-    id: 'ar_branch_ember',
-    name: 'Astral Conduit',
-    classId: 'arcanist',
-    requiredJobTier: 0,
-    type: 'passive',
-    maxRank: 3,
-    prerequisiteSkillId: 'ar_arcane_bolt',
-    mutuallyExclusiveWith: 'ar_branch_ward',
-    mpCost: 0,
-    cooldownSec: 0,
-    damageMultiplier: 0,
-    rangePx: 0,
-    knockbackPx: 0,
-    description: 'Branch A: +4 Attack per rank.',
-    passiveEffect: { statKey: 'attack', perRank: 4 },
-  },
-  ar_branch_ward: {
-    id: 'ar_branch_ward',
-    name: 'Mana Ward',
-    classId: 'arcanist',
-    requiredJobTier: 0,
-    type: 'passive',
-    maxRank: 3,
-    prerequisiteSkillId: 'ar_arcane_bolt',
-    mutuallyExclusiveWith: 'ar_branch_ember',
-    mpCost: 0,
-    cooldownSec: 0,
-    damageMultiplier: 0,
-    rangePx: 0,
-    knockbackPx: 0,
-    description: 'Branch B: +20 Max MP per rank (mutually exclusive with Astral Conduit).',
-    passiveEffect: { statKey: 'maxMp', perRank: 20 },
-  },
-  ar_nova: {
-    id: 'ar_nova',
-    name: 'Aether Nova',
-    classId: 'arcanist',
-    requiredJobTier: 1,
-    type: 'active',
-    maxRank: 5,
-    prerequisiteSkillId: 'ar_arcane_bolt',
-    mpCost: 18,
-    cooldownSec: 7.5,
-    damageMultiplier: 2.4,
-    rangePx: 180,
-    knockbackPx: 130,
-    description: '1st Job: Release a ring of arcane energy around yourself.',
-  },
-
-  // === TUTORIAL SANDBOX SKILL ===
-  tutorial_world_ender: {
-    id: 'tutorial_world_ender',
-    name: 'World Ender',
-    classId: 'vanguard',
-    requiredJobTier: 0,
-    type: 'active',
-    maxRank: 1,
-    mpCost: 10,
-    cooldownSec: 4.0,
-    damageMultiplier: 999,
-    rangePx: 9999,
-    knockbackPx: 220,
-    description: 'Tutorial Skill: Unleash an apocalyptic shockwave hitting every monster on the map.',
   },
 };

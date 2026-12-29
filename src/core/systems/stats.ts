@@ -1,5 +1,6 @@
-import { CLASS_CONFIGS, JOB_DEFINITIONS, SKILL_DEFINITIONS } from '../data/classes';
+import { CLASS_CONFIGS, JOB_DEFINITIONS } from '../data/classes';
 import { ITEM_DEFINITIONS } from '../data/items';
+import { computePassiveStatBonuses } from '../data/skills';
 import type {
   AttributeStats,
   CharacterState,
@@ -13,6 +14,13 @@ export function xpForNextLevel(level: number): number {
 
 export function getEffectiveAttributes(char: CharacterState): AttributeStats {
   const attrs: AttributeStats = { ...char.attributes };
+  const passiveBonuses = computePassiveStatBonuses(char.skillRanks);
+  attrs.strength += passiveBonuses.strength;
+  attrs.agility += passiveBonuses.agility;
+  attrs.luck += passiveBonuses.luck;
+  attrs.vitality += passiveBonuses.vitality;
+  attrs.wisdom += passiveBonuses.wisdom;
+
   for (const slot of Object.keys(char.equipment) as EquipSlot[]) {
     const item = char.equipment[slot];
     if (!item) continue;
@@ -31,10 +39,11 @@ export function computeCharacterStats(char: CharacterState): CombatStats {
   const cls = CLASS_CONFIGS[char.classId];
   const job = JOB_DEFINITIONS[char.jobId];
   const attrs = getEffectiveAttributes(char);
+  const passiveBonuses = computePassiveStatBonuses(char.skillRanks);
 
   const stats: CombatStats = {
-    maxHp: cls.baseHp + (char.level - 1) * 14 + attrs.vitality * 9,
-    maxMp: cls.baseMp + (char.level - 1) * 6 + attrs.wisdom * 6,
+    maxHp: cls.baseHp + (char.level - 1) * 14 + attrs.vitality * 9 + passiveBonuses.maxHp,
+    maxMp: cls.baseMp + (char.level - 1) * 6 + attrs.wisdom * 6 + passiveBonuses.maxMp,
     attack:
       cls.baseAttack +
       Math.floor((char.level - 1) * 1.8) +
@@ -66,18 +75,6 @@ export function computeCharacterStats(char: CharacterState): CombatStats {
     }
     if (item.bonusStats) {
       applyStatBonuses(stats, item.bonusStats);
-    }
-  }
-
-  for (const [skillId, rank] of Object.entries(char.skillRanks)) {
-    if (rank <= 0) continue;
-    const skill = SKILL_DEFINITIONS[skillId];
-    if (skill?.type === 'passive' && skill.passiveEffect) {
-      const key = skill.passiveEffect.statKey;
-      stats[key] += skill.passiveEffect.perRank * rank;
-      if (skillId === 'vg_branch_iron') {
-        stats.maxHp += 15 * rank;
-      }
     }
   }
 

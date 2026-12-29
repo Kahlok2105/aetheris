@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SKILL_DEFINITIONS } from '../data/classes';
+import { ACTIVE_CLASS_SKILLS } from '../data/skills';
 import { ITEM_DEFINITIONS } from '../data/items';
 import { IDLE_ZONES, MAP_DEFINITIONS, MONSTER_DEFINITIONS } from '../data/maps';
 import { ALL_EQUIP_SLOTS, M1_ACTIVE_EQUIP_SLOTS } from '../models/types';
@@ -85,8 +85,8 @@ describe('Core RPG & Combat Systems (M0/M1)', () => {
 
   it('handles combat state transitions, skill interruption, GCD, and input buffering', () => {
     const fsm = new CombatStateMachine();
-    const cleave = SKILL_DEFINITIONS.vg_cleave;
-    const dash = SKILL_DEFINITIONS.vg_dash;
+    const cleave = ACTIVE_CLASS_SKILLS.cleave;
+    const dash = ACTIVE_CLASS_SKILLS.quick_step;
     const enemy = { id: 'e1', x: 130, y: 200, dead: false };
 
     // Start automatic basic attack -> BasicAttackWindup
@@ -108,7 +108,7 @@ describe('Core RPG & Combat Systems (M0/M1)', () => {
       enemies: [enemy],
       facing: 1,
     });
-    expect(ev1.skillExecuted?.id).toBe('vg_cleave');
+    expect(ev1.skillExecuted?.id).toBe('cleave');
     expect(ev1.mpSpent).toBe(cleave.mpCost);
     expect(fsm.state).toBe('SkillCast');
 
@@ -196,8 +196,8 @@ describe('Core RPG & Combat Systems (M0/M1)', () => {
     expect(hero.attributes.luck).toBe(2);
 
     hero.unspentSkillPoints = 4;
-    expect(allocateSkillPoint(hero, 'vg_branch_iron')).toBe(true);
-    expect(canAllocateSkill(hero, 'vg_branch_frenzy').ok).toBe(false);
+    expect(allocateSkillPoint(hero, 'power_strike')).toBe(true);
+    expect(canAllocateSkill(hero, 'shield_bash').ok).toBe(false);
 
     grantCharacterXp(hero, 2500);
     expect(hero.level).toBeGreaterThanOrEqual(10);

@@ -149,13 +149,13 @@ export interface QuestProgress {
   counts: Record<string, number>;
 }
 
-export type SkillType = 'active' | 'mobility' | 'passive';
+export type SkillType = 'active' | 'buff' | 'mobility' | 'passive';
 
 export interface SkillDefinition {
   id: string;
   name: string;
-  classId: ClassId;
-  requiredJobTier: JobTier;
+  classId?: ClassId;
+  requiredJobTier?: JobTier;
   type: SkillType;
   maxRank: number;
   prerequisiteSkillId?: string;

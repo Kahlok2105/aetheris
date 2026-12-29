@@ -1,0 +1,170 @@
+import { describe, expect, it } from 'vitest';
+import { CLASS_TREE, type ClassNodeId } from '../data/classes';
+import {
+  ACTIVE_CLASS_SKILLS,
+  PASSIVE_CLASS_SKILLS,
+  computePassiveStatBonuses,
+} from '../data/skills';
+import {
+  createInitialAccount,
+  deserializeAccount,
+  serializeAccount,
+} from '../store/gameStore';
+import { equipSkillToHotbar } from '../systems/inventory';
+import { resetFromTutorial } from '../systems/progression';
+
+describe('16-Node Class Tree & Starter/Tier 1 Skills', () => {
+  it('defines all 16 class nodes with valid parent/child hierarchy and no orphans', () => {
+    const nodes = Object.values(CLASS_TREE);
+    expect(nodes).toHaveLength(16);
+
+    expect(CLASS_TREE.novice.parentId).toBeNull();
+    expect(CLASS_TREE.novice.tier).toBe(0);
+    expect(CLASS_TREE.novice.implemented).toBe(true);
+    expect(CLASS_TREE.warrior.implemented).toBe(true);
+
+    for (const node of nodes) {
+      if (node.id === 'novice') continue;
+      expect(node.parentId).not.toBeNull();
+      const parent = CLASS_TREE[node.parentId as ClassNodeId];
+      expect(parent).toBeDefined();
+      expect(node.tier).toBe(parent.tier + 1);
+
+      if (node.id !== 'warrior') {
+        expect(node.implemented).toBe(false);
+      }
+    }
+  });
+
+  it('assigns expected Novice and Tier 1 active/mobility/buff skills and passives', () => {
+    const skillsFor = (id: ClassNodeId) =>
+      Object.values(ACTIVE_CLASS_SKILLS).filter((s) => s.classNodeId === id);
+
+    // Novice (excluding tutorial_world_ender)
+    expect(
+      skillsFor('novice')
+        .filter((s) => !s.isTutorialSkill)
+        .map((s) => s.id)
+        .sort()
+    ).toEqual(['power_strike', 'quick_step']);
+
+    // Warrior
+    expect(skillsFor('warrior').map((s) => s.id).sort()).toEqual([
+      'cleave',
+      'iron_guard',
+      'shield_bash',
+    ]);
+    expect(ACTIVE_CLASS_SKILLS.shield_bash.requiresOffhandTag).toBe('shield');
+    expect(ACTIVE_CLASS_SKILLS.iron_guard.kind).toBe('buff');
+    expect(CLASS_TREE.warrior.passiveId).toBe('tenacity');
+    expect(PASSIVE_CLASS_SKILLS.tenacity.classNodeId).toBe('warrior');
+
+    // Scout
+    expect(skillsFor('scout').map((s) => s.id).sort()).toEqual([
+      'backflip',
+      'double_shot',
+      'pinning_arrow',
+    ]);
+    expect(ACTIVE_CLASS_SKILLS.backflip.kind).toBe('mobility');
+    expect(CLASS_TREE.scout.passiveId).toBe('dexterity');
+    expect(PASSIVE_CLASS_SKILLS.dexterity.classNodeId).toBe('scout');
+
+    // Mage
+    expect(skillsFor('mage').map((s) => s.id).sort()).toEqual([
+      'arcane_bolt',
+      'blink',
+      'frost_ring',
+    ]);
+    expect(ACTIVE_CLASS_SKILLS.blink.kind).toBe('mobility');
+    expect(CLASS_TREE.mage.passiveId).toBe('mental_fortitude');
+    expect(PASSIVE_CLASS_SKILLS.mental_fortitude.classNodeId).toBe('mage');
+  });
+
+  it('computes per-rank passive stat bonuses accurately and clamps to maxRank', () => {
+    expect(computePassiveStatBonuses({ tenacity: 2 })).toEqual({
+      strength: 2,
+      agility: 0,
+      luck: 0,
+      vitality: 2,
+      wisdom: 0,
+      maxHp: 100,
+      maxMp: 0,
+    });
+
+    expect(computePassiveStatBonuses({ dexterity: 3 })).toEqual({
+      strength: 0,
+      agility: 3,
+      luck: 6,
+      vitality: 0,
+      wisdom: 0,
+      maxHp: 0,
+      maxMp: 0,
+    });
+
+    // Rank clamped at maxRank (5)
+    expect(computePassiveStatBonuses({ mental_fortitude: 99 })).toEqual({
+      strength: 0,
+      agility: 0,
+      luck: 0,
+      vitality: 0,
+      wisdom: 10,
+      maxHp: 0,
+      maxMp: 250,
+    });
+  });
+
+  it('enforces unique skill IDs, valid CLASS_TREE node IDs, passive hotbar rejection, and legacy save normalization', () => {
+    const activeIds = Object.keys(ACTIVE_CLASS_SKILLS);
+    const passiveIds = Object.keys(PASSIVE_CLASS_SKILLS);
+    const overlap = activeIds.filter((id) => passiveIds.includes(id));
+    expect(overlap).toEqual([]);
+
+    for (const sk of [...Object.values(ACTIVE_CLASS_SKILLS), ...Object.values(PASSIVE_CLASS_SKILLS)]) {
+      expect(CLASS_TREE[sk.classNodeId]).toBeDefined();
+    }
+
+    const account = createInitialAccount(5000);
+    const hero = account.characters[0];
+    resetFromTutorial(hero);
+    hero.skillRanks.tenacity = 1;
+
+    // Reject unknown and passive skills on hotbar slots 1-8
+    expect(equipSkillToHotbar(hero, 'nonexistent_skill', 0).ok).toBe(false);
+    expect(equipSkillToHotbar(hero, 'tenacity', 0).ok).toBe(false);
+    expect(equipSkillToHotbar(hero, 'cleave', 2).ok).toBe(true);
+    expect(hero.hotbar?.[2]).toEqual({ kind: 'skill', id: 'cleave' });
+
+    // Legacy save normalization migrates old IDs and drops invalid hotbar/skill entries
+    const legacyAccount = createInitialAccount(6000);
+    const legacyHero = legacyAccount.characters[0];
+    legacyHero.skillRanks = {
+      vg_cleave: 2,
+      vg_dash: 1,
+      vg_branch_iron: 1,
+      bogus_old_skill: 3,
+    };
+    legacyHero.hotbar = [
+      { kind: 'skill', id: 'vg_cleave' },
+      { kind: 'skill', id: 'vg_branch_iron' }, // passive -> dropped from hotbar
+      { kind: 'skill', id: 'bogus_old_skill' }, // unknown -> dropped
+      null,
+      null,
+      null,
+      null,
+      null,
+    ];
+    const restored = deserializeAccount(serializeAccount(legacyAccount));
+    expect(restored).not.toBeNull();
+    expect(restored!.characters[0].skillRanks).toEqual({
+      cleave: 2,
+      quick_step: 1,
+      tenacity: 1,
+    });
+    expect(restored!.characters[0].hotbar?.[0]).toEqual({
+      kind: 'skill',
+      id: 'cleave',
+    });
+    expect(restored!.characters[0].hotbar?.[1]).toBeNull();
+    expect(restored!.characters[0].hotbar?.[2]).toBeNull();
+  });
+});

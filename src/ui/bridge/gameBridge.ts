@@ -1,6 +1,7 @@
-import { CLASS_CONFIGS, JOB_DEFINITIONS, SKILL_DEFINITIONS } from '../../core/data/classes';
+import { CLASS_CONFIGS, JOB_DEFINITIONS } from '../../core/data/classes';
 import { ITEM_DEFINITIONS } from '../../core/data/items';
 import { MAP_DEFINITIONS } from '../../core/data/maps';
+import { getActiveSkillById } from '../../core/data/skills';
 import {
   type AccountState,
   type ActionResult,
@@ -22,13 +23,18 @@ import {
   ensureCharacterHotbar,
   equipConsumableToHotbar,
   equipItemFromBag,
+  equipSkillToHotbar,
   getBagItemCountByDefId,
   sellBagItem,
   transferBagItemToBank,
   unequipSlotToBag,
   withdrawBankItemToBag,
 } from '../../core/systems/inventory';
-import { allocateAttribute } from '../../core/systems/progression';
+import {
+  allocateAttribute,
+  allocateSkillPoint,
+  canAllocateSkill,
+} from '../../core/systems/progression';
 import {
   acceptQuest,
   recordItemPurchase,
@@ -78,6 +84,7 @@ export interface UiBridge {
   activateHotbarSlot?(slotIndex: number): ActionResult;
   equipItem(uid: string): ActionResult;
   equipPotionToHotbar?(uid: string, slotIndex: number): ActionResult;
+  equipSkillToHotbar?(skillId: string, slotIndex: number): ActionResult;
   unequipSlot(slot: EquipSlot): ActionResult;
   sellItem(uid: string, quantity?: number): ActionResult;
   depositToBank?(uid: string): ActionResult;
@@ -87,6 +94,7 @@ export interface UiBridge {
   turnInQuest?(questId: string): ActionResult;
   onNpcInteract?(handler: (npcId: string) => void): () => void;
   allocateAttribute(stat: keyof AttributeStats, amount?: number): ActionResult;
+  allocateSkillPoint?(skillId: string): ActionResult;
   resetProfile(): ActionResult;
   setTouchDirection(dir: 'left' | 'right' | 'up' | 'down', active: boolean): void;
   triggerJump(): void;
@@ -110,8 +118,8 @@ export function createGameBridge(
   const getFallbackSkills = (char: CharacterState): SkillDefinition[] => {
     return Object.keys(char.skillRanks)
       .slice(0, 3)
-      .map((id) => SKILL_DEFINITIONS[id])
-      .filter((sk): sk is SkillDefinition => Boolean(sk));
+      .map((id) => getActiveSkillById(id))
+      .filter((sk): sk is NonNullable<typeof sk> => Boolean(sk));
   };
 
   const resolveHotbarEntries = (char: CharacterState): ResolvedHotbarSlot[] => {
@@ -119,7 +127,7 @@ export function createGameBridge(
     return raw.map((entry) => {
       if (!entry) return null;
       if (entry.kind === 'skill') {
-        const sk = SKILL_DEFINITIONS[entry.id];
+        const sk = getActiveSkillById(entry.id);
         return sk ? { kind: 'skill', skill: sk } : null;
       }
       const def = ITEM_DEFINITIONS[entry.defId];
@@ -230,7 +238,7 @@ export function createGameBridge(
         return { ok: false, reason: 'World scene is still loading.' };
       }
       const char = store.getActiveCharacter();
-      const sk = SKILL_DEFINITIONS[skillId];
+      const sk = getActiveSkillById(skillId);
       if (!sk) {
         return { ok: false, reason: 'Unknown skill.' };
       }
@@ -271,6 +279,13 @@ export function createGameBridge(
     equipPotionToHotbar(uid: string, slotIndex: number): ActionResult {
       const char = store.getActiveCharacter();
       const res = equipConsumableToHotbar(char, uid, slotIndex);
+      if (res.ok) store.notify();
+      return res;
+    },
+
+    equipSkillToHotbar(skillId: string, slotIndex: number): ActionResult {
+      const char = store.getActiveCharacter();
+      const res = equipSkillToHotbar(char, skillId, slotIndex);
       if (res.ok) store.notify();
       return res;
     },
@@ -341,6 +356,17 @@ export function createGameBridge(
       if (!ok) {
         return { ok: false, reason: 'No unspent attribute points available.' };
       }
+      store.notify();
+      return { ok: true };
+    },
+
+    allocateSkillPoint(skillId: string): ActionResult {
+      const char = store.getActiveCharacter();
+      const check = canAllocateSkill(char, skillId);
+      if (!check.ok) {
+        return { ok: false, reason: check.reason ?? 'Cannot allocate skill point.' };
+      }
+      allocateSkillPoint(char, skillId);
       store.notify();
       return { ok: true };
     },

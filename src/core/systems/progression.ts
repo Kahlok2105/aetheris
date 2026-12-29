@@ -1,4 +1,5 @@
-import { JOB_DEFINITIONS, SKILL_DEFINITIONS } from '../data/classes';
+import { CLASS_TREE, JOB_DEFINITIONS } from '../data/classes';
+import { classIdToNodeId, getSkillById } from '../data/skills';
 import type {
   AttributeStats,
   CharacterState,
@@ -49,13 +50,15 @@ export function canAllocateSkill(
   char: CharacterState,
   skillId: string
 ): { ok: boolean; reason?: string } {
-  const skill = SKILL_DEFINITIONS[skillId];
+  const skill = getSkillById(skillId);
   if (!skill) return { ok: false, reason: 'Unknown skill' };
-  if (skill.classId !== char.classId) {
+  const charNodeId = classIdToNodeId(char.classId);
+  if (skill.classNodeId !== 'novice' && skill.classNodeId !== charNodeId) {
     return { ok: false, reason: 'Wrong class' };
   }
-  if (char.jobTier < skill.requiredJobTier) {
-    return { ok: false, reason: `Requires Job Tier ${skill.requiredJobTier}` };
+  const requiredTier = CLASS_TREE[skill.classNodeId].tier;
+  if (char.jobTier < requiredTier) {
+    return { ok: false, reason: `Requires Job Tier ${requiredTier}` };
   }
   if (char.unspentSkillPoints < 1) {
     return { ok: false, reason: 'No unspent skill points' };
@@ -67,14 +70,14 @@ export function canAllocateSkill(
   if (skill.prerequisiteSkillId) {
     const prereqRank = char.skillRanks[skill.prerequisiteSkillId] ?? 0;
     if (prereqRank < 1) {
-      const prereq = SKILL_DEFINITIONS[skill.prerequisiteSkillId];
+      const prereq = getSkillById(skill.prerequisiteSkillId);
       return { ok: false, reason: `Requires ${prereq?.name ?? 'prerequisite'}` };
     }
   }
   if (skill.mutuallyExclusiveWith) {
     const otherRank = char.skillRanks[skill.mutuallyExclusiveWith] ?? 0;
     if (otherRank > 0) {
-      const other = SKILL_DEFINITIONS[skill.mutuallyExclusiveWith];
+      const other = getSkillById(skill.mutuallyExclusiveWith);
       return {
         ok: false,
         reason: `Locked by ${other?.name ?? 'competing branch'}`,
@@ -122,6 +125,8 @@ export function advanceJob(char: CharacterState, targetJobId: string): boolean {
 export function resetFromTutorial(char: CharacterState): void {
   char.level = 1;
   char.xp = 0;
+  char.jobId = `${char.classId}_0`;
+  char.jobTier = 0;
   char.unspentAttrPoints = 0;
   char.unspentSkillPoints = 0;
   char.attributes = {

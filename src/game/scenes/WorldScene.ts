@@ -1,6 +1,11 @@
 import Phaser from 'phaser';
-import { CLASS_CONFIGS, SKILL_DEFINITIONS } from '../../core/data/classes';
+import { CLASS_CONFIGS } from '../../core/data/classes';
 import { ITEM_DEFINITIONS } from '../../core/data/items';
+import {
+  ACTIVE_CLASS_SKILLS,
+  getActiveSkillById,
+  getSkillsForClassId,
+} from '../../core/data/skills';
 import {
   MAP_DEFINITIONS,
   MONSTER_DEFINITIONS,
@@ -946,24 +951,21 @@ export class WorldScene extends Phaser.Scene {
 
   public getHotbarSkills(): SkillDefinition[] {
     const char = this.store.getActiveCharacter();
-    const classSkills = Object.values(SKILL_DEFINITIONS)
+    const classSkills: SkillDefinition[] = getSkillsForClassId(char.classId)
       .filter(
-        (s) =>
-          s.id !== 'tutorial_world_ender' &&
-          s.classId === char.classId &&
-          s.type !== 'passive' &&
-          (char.skillRanks[s.id] ?? 0) > 0
+        (s): s is NonNullable<ReturnType<typeof getActiveSkillById>> =>
+          s.kind !== 'passive' && (char.skillRanks[s.id] ?? 0) > 0
       )
       .slice(0, 2);
 
     if ((char.skillRanks.tutorial_world_ender ?? 0) > 0) {
-      classSkills.push(SKILL_DEFINITIONS.tutorial_world_ender);
+      classSkills.push(ACTIVE_CLASS_SKILLS.tutorial_world_ender);
     }
     return classSkills;
   }
 
   public triggerSkillById(skillId: string): void {
-    const skill = SKILL_DEFINITIONS[skillId];
+    const skill = getActiveSkillById(skillId);
     if (skill) this.combatFsm.queueSkill(skill);
   }
 
@@ -975,7 +977,7 @@ export class WorldScene extends Phaser.Scene {
       return { ok: false, reason: 'Hotbar slot is empty.' };
     }
     if (entry.kind === 'skill') {
-      const sk = SKILL_DEFINITIONS[entry.id];
+      const sk = getActiveSkillById(entry.id);
       if (!sk) return { ok: false, reason: 'Unknown skill.' };
       const cd = this.combatFsm.skillCooldowns[sk.id] ?? 0;
       if (cd > 0) {
