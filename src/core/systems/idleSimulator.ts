@@ -1,4 +1,3 @@
-import { ITEM_DEFINITIONS } from '../data/items';
 import { IDLE_ZONES } from '../data/maps';
 import type {
   AccountState,
@@ -7,6 +6,7 @@ import type {
   OfflineReport,
 } from '../models/types';
 import { addItemToBag, createItemInstance } from './inventory';
+import { rollIdleDropTable } from './loot';
 import { grantCharacterXp } from './progression';
 import { computeCharacterStats } from './stats';
 
@@ -64,19 +64,17 @@ export function simulateOfflineProgress(
       }
 
       const itemsGained: ItemInstance[] = [];
-      // Cap discrete drop rolls per offline session to keep computation O(1)
-      const rollSteps = Math.min(120, Math.max(1, Math.floor(minutes)));
-      const minutesPerStep = minutes / rollSteps;
+      const droppedItemIds = rollIdleDropTable(
+        zone.itemDropTable,
+        minutes,
+        efficiency,
+        rng
+      );
 
-      for (const drop of zone.itemDropTable) {
-        const stepChance = Math.min(0.85, drop.chancePerMinute * minutesPerStep * efficiency);
-        for (let i = 0; i < rollSteps; i++) {
-          if (rng() < stepChance && ITEM_DEFINITIONS[drop.itemId]) {
-            const inst = createItemInstance(drop.itemId);
-            if (addItemToBag(char, inst)) {
-              itemsGained.push(inst);
-            }
-          }
+      for (const itemId of droppedItemIds) {
+        const inst = createItemInstance(itemId);
+        if (addItemToBag(char, inst)) {
+          itemsGained.push(inst);
         }
       }
 

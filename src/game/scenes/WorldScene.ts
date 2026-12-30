@@ -27,6 +27,7 @@ import {
   createItemInstance,
   ensureCharacterHotbar,
 } from '../../core/systems/inventory';
+import { rollDropTable } from '../../core/systems/loot';
 import { grantCharacterXp, resetFromTutorial } from '../../core/systems/progression';
 import {
   getAvailableQuestsForNpc,
@@ -38,6 +39,27 @@ import {
   calculateDamage,
   computeCharacterStats,
 } from '../../core/systems/stats';
+import {
+  getMobSheetSpec,
+  getNpcSheetSpec,
+  getSpriteSheetPaths,
+  MOB_SHEET_SPECS,
+  NPC_SHEET_SPECS,
+  PLAYER_SHEET_SPEC,
+  registerGenericSheet,
+  type RegisteredSheetMeta,
+} from '../animations/genericSheet';
+import {
+  computeRoamBounds,
+  createNpcRoamState,
+  stepNpcRoam,
+  type NpcRoamState,
+} from '../animations/npcRoam';
+import {
+  canOverrideOneShot,
+  resolvePlayerAnimState,
+  type PlayerOneShotAnimKey,
+} from '../animations/playerAnimState';
 import {
   DEFAULT_EQUIPMENT_ANCHORS,
   EQUIPMENT_VISUALS,
@@ -56,6 +78,39 @@ const EQUIP_ANCHOR_SLOTS: readonly EquipAnchorSlot[] = [
   'offhand',
 ];
 
+const DROP_PICKUP_DELAY_SEC = 0.4;
+const DROP_DESPAWN_SEC = 35;
+const MAX_GROUND_DROPS = 24;
+const DROP_PICKUP_HALF_W = 34;
+const DROP_PICKUP_HALF_H = 46;
+const DROP_POP_UP_MS = 180;
+const DROP_POP_DOWN_MS = 280;
+const DROP_FULL_COOLDOWN_SEC = 1.2;
+const DROP_FADE_MS = 160;
+
+const DROP_RARITY_COLORS: Record<string, number> = {
+  common: 0x94a3b8,
+  uncommon: 0x4ade80,
+  rare: 0x38bdf8,
+  epic: 0xc084fc,
+};
+
+interface LiveGroundDrop {
+  itemId: string;
+  container: Phaser.GameObjects.Container;
+  icon: Phaser.GameObjects.Image;
+  x: number;
+  groundY: number;
+  ageSec: number;
+  despawnTimer: number;
+  bobPhase: number;
+  baseIconY: number;
+  settled: boolean;
+  collected: boolean;
+  destroyed: boolean;
+  fullCooldown: number;
+}
+
 interface LiveMonster {
   id: string;
   def: MonsterDef;
@@ -72,6 +127,16 @@ interface LiveMonster {
   telegraphZone?: Phaser.GameObjects.Rectangle;
   dead: boolean;
   respawnTimer: number;
+}
+
+interface LiveNpc {
+  id: string;
+  sprite?: Phaser.GameObjects.Sprite;
+  fallbackRect?: Phaser.GameObjects.Rectangle;
+  fallbackHead?: Phaser.GameObjects.Arc;
+  nameplate: Phaser.GameObjects.Text;
+  marker: Phaser.GameObjects.Text;
+  roam: NpcRoamState;
 }
 
 const MODAL_NPC_IDS = new Set([
@@ -98,12 +163,27 @@ export class WorldScene extends Phaser.Scene {
   private spriteBottomPadCache = new Map<string, number>();
   private platforms!: Phaser.Physics.Arcade.StaticGroup;
   private monsters: LiveMonster[] = [];
+  private liveNpcs: LiveNpc[] = [];
+  private groundDrops: LiveGroundDrop[] = [];
   private npcMarkers = new Map<string, Phaser.GameObjects.Text>();
   private npcInteractHandler?: (npcId: string) => void;
   private combatFsm = new CombatStateMachine();
+  private playerSheetMeta: RegisteredSheetMeta | null = null;
+  private npcSheetMeta = new Map<string, RegisteredSheetMeta>();
+  private mobSheetMeta = new Map<string, RegisteredSheetMeta>();
+  private activePlayerOneShot: PlayerOneShotAnimKey | null = null;
+  private oneShotSafetyTimer = 0;
+  private activeInteractingNpcId: string | null = null;
 
   private facing = 1;
   private isClimbing = false;
+  private dashTimerSec = 0;
+  private dashDir: 1 | -1 = 1;
+  private dashSpeed = 550;
+  private backflipTimerSec = 0;
+  private backflipDir: 1 | -1 = -1;
+  private backflipSpeed = 325;
+  private backflipTween?: Phaser.Tweens.Tween;
   private dropThroughTimer = 0;
   private jumpBufferTimer = 0;
   private coyoteTimer = 0;
@@ -122,11 +202,25 @@ export class WorldScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.image('player_base', 'assets/sprites/player_base_64x64.png');
-    this.load.image('npc_elder_rowan', 'assets/sprites/npc_elder_rowan_64x64.png');
-    this.load.image('npc_merchant_lyra', 'assets/sprites/npc_merchant_lyra_64x64.png');
-    this.load.image('npc_blacksmith_kael', 'assets/sprites/npc_blacksmith_kael_64x64.png');
-    this.load.image('npc_keeper_mira', 'assets/sprites/npc_keeper_mir_64x64.png');
+    const playerPaths = getSpriteSheetPaths(
+      PLAYER_SHEET_SPEC.category,
+      PLAYER_SHEET_SPEC.baseName
+    );
+    this.load.image(PLAYER_SHEET_SPEC.textureKey, playerPaths.pngPath);
+    this.load.json(PLAYER_SHEET_SPEC.jsonKey, playerPaths.jsonPath);
+
+    for (const spec of NPC_SHEET_SPECS) {
+      const paths = getSpriteSheetPaths(spec.category, spec.baseName);
+      this.load.image(spec.textureKey, paths.pngPath);
+      this.load.json(spec.jsonKey, paths.jsonPath);
+    }
+
+    for (const spec of MOB_SHEET_SPECS) {
+      const paths = getSpriteSheetPaths(spec.category, spec.baseName);
+      this.load.image(spec.textureKey, paths.pngPath);
+      this.load.json(spec.jsonKey, paths.jsonPath);
+    }
+
     this.load.image('maple_grove_bg', 'assets/backgrounds/maple_grove_bg.png');
     for (const visual of Object.values(EQUIPMENT_VISUALS)) {
       this.load.image(visual.textureKey, visual.assetPath);
@@ -136,6 +230,8 @@ export class WorldScene extends Phaser.Scene {
   create(): void {
     sharedInput.attachScene(this);
     this.generateTextures();
+    this.generateDropTextures();
+    this.registerSpriteSheets();
     this.equipmentDebug = getEquipDebugEnabled();
     for (const visual of Object.values(EQUIPMENT_VISUALS)) {
       if (this.textures.exists(visual.textureKey)) {
@@ -148,6 +244,13 @@ export class WorldScene extends Phaser.Scene {
     // keep the same world view in CSS pixels.
     this.cameras.main.setZoom(getRenderPixelRatio());
     this.scale.on('resize', this.handleResize, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.resetMobilityState();
+      this.cleanupPlayerAnimations();
+      this.liveNpcs = [];
+      this.activeInteractingNpcId = null;
+      this.clearGroundDrops();
+    });
 
     const active = this.store.getActiveCharacter();
     this.lastCharacterId = active.id;
@@ -170,6 +273,161 @@ export class WorldScene extends Phaser.Scene {
         }
       }
     });
+  }
+
+  private registerSpriteSheets(): void {
+    this.playerSheetMeta = registerGenericSheet(
+      this,
+      PLAYER_SHEET_SPEC.textureKey,
+      PLAYER_SHEET_SPEC.jsonKey,
+      PLAYER_SHEET_SPEC.animPrefix
+    );
+
+    this.npcSheetMeta.clear();
+    for (const spec of NPC_SHEET_SPECS) {
+      const meta = registerGenericSheet(
+        this,
+        spec.textureKey,
+        spec.jsonKey,
+        spec.animPrefix
+      );
+      if (meta) {
+        this.npcSheetMeta.set(spec.id, meta);
+      }
+    }
+
+    this.mobSheetMeta.clear();
+    for (const spec of MOB_SHEET_SPECS) {
+      const meta = registerGenericSheet(
+        this,
+        spec.textureKey,
+        spec.jsonKey,
+        spec.animPrefix
+      );
+      if (meta) {
+        this.mobSheetMeta.set(spec.id, meta);
+      }
+    }
+  }
+
+  private resetMobilityState(): void {
+    this.dashTimerSec = 0;
+    this.backflipTimerSec = 0;
+    this.backflipTween?.stop();
+    this.backflipTween = undefined;
+    if (this.playerRig) {
+      this.playerRig.setAngle(0);
+    }
+    if (this.player) {
+      this.player.setAngle(0);
+      const body = this.player.body as Phaser.Physics.Arcade.Body | undefined;
+      if (body && !this.isClimbing) {
+        body.setAllowGravity(true);
+      }
+    }
+  }
+
+  private cleanupPlayerAnimations(): void {
+    this.activePlayerOneShot = null;
+    this.oneShotSafetyTimer = 0;
+    this.playerIdleTween?.stop();
+    this.playerIdleTween = undefined;
+    if (this.playerBaseSprite) {
+      this.playerBaseSprite.off(
+        Phaser.Animations.Events.ANIMATION_COMPLETE,
+        this.handlePlayerAnimComplete,
+        this
+      );
+    }
+  }
+
+  private handlePlayerAnimComplete(anim: Phaser.Animations.Animation): void {
+    if (this.activePlayerOneShot && anim.key === this.activePlayerOneShot) {
+      this.activePlayerOneShot = null;
+      this.oneShotSafetyTimer = 0;
+    }
+  }
+
+  private triggerPlayerOneShot(key: PlayerOneShotAnimKey): void {
+    if (!this.anims.exists(key)) return;
+    if (!canOverrideOneShot(this.activePlayerOneShot, key)) return;
+    this.activePlayerOneShot = key;
+    const anim = this.anims.get(key);
+    const durationSec =
+      anim && anim.frameRate > 0
+        ? anim.frames.length / anim.frameRate + 0.15
+        : 0.75;
+    this.oneShotSafetyTimer = Math.max(0.3, durationSec);
+  }
+
+  private updatePlayerAnimation(
+    dt: number,
+    moveX: number,
+    body: Phaser.Physics.Arcade.Body
+  ): void {
+    if (!this.playerBaseSprite || !this.playerBaseSprite.scene) return;
+
+    if (this.activePlayerOneShot) {
+      this.oneShotSafetyTimer -= dt;
+      if (this.oneShotSafetyTimer <= 0) {
+        this.activePlayerOneShot = null;
+        this.oneShotSafetyTimer = 0;
+      }
+    }
+
+    const { key, pauseAnimation } = resolvePlayerAnimState({
+      activeOneShot: this.activePlayerOneShot,
+      isClimbing: this.isClimbing,
+      onGround: body.blocked.down,
+      moveX,
+      velocityX: body.velocity.x,
+    });
+
+    if (!this.anims.exists(key)) return;
+
+    if (pauseAnimation) {
+      if (this.playerBaseSprite.anims.currentAnim?.key !== key) {
+        this.playerBaseSprite.play(key, true);
+      }
+      this.playerBaseSprite.anims.pause();
+    } else {
+      if (this.playerBaseSprite.anims.isPaused) {
+        this.playerBaseSprite.anims.resume();
+      }
+      this.playerBaseSprite.play(key, true);
+    }
+  }
+
+  private updateNpcs(dt: number): void {
+    const inputLocked = sharedInput.isInputLocked();
+    if (!inputLocked) {
+      this.activeInteractingNpcId = null;
+    }
+
+    for (const npc of this.liveNpcs) {
+      const isInteracting =
+        this.activeInteractingNpcId === npc.id && inputLocked;
+      const step = stepNpcRoam(npc.roam, {
+        dt,
+        playerX: this.player.x,
+        playerY: this.player.y,
+        isInteracting,
+      });
+
+      if (npc.sprite) {
+        npc.sprite.x = step.x;
+        npc.sprite.setFlipX(step.flipX);
+        if (this.anims.exists(step.animKey)) {
+          npc.sprite.play(step.animKey, true);
+        }
+      } else if (npc.fallbackRect && npc.fallbackHead) {
+        npc.fallbackRect.x = step.x;
+        npc.fallbackHead.x = step.x;
+      }
+
+      npc.nameplate.x = step.x;
+      npc.marker.x = step.x;
+    }
   }
 
   public setNpcInteractHandler(handler: (npcId: string) => void): void {
@@ -220,6 +478,24 @@ export class WorldScene extends Phaser.Scene {
     g.destroy();
   }
 
+  private generateDropTextures(): void {
+    for (const [rarity, color] of Object.entries(DROP_RARITY_COLORS)) {
+      const key = `drop_gem_${rarity}`;
+      if (this.textures.exists(key)) continue;
+      const g = this.add.graphics();
+      g.fillStyle(0x0f172a, 0.85);
+      g.fillTriangle(10, 0, 22, 11, 10, 22);
+      g.fillTriangle(10, 0, -2, 11, 10, 22);
+      g.fillStyle(color, 1);
+      g.fillTriangle(10, 3, 19, 11, 10, 19);
+      g.fillTriangle(10, 3, 1, 11, 10, 19);
+      g.fillStyle(0xffffff, 0.85);
+      g.fillTriangle(10, 6, 14, 11, 10, 12);
+      g.generateTexture(key, 20, 20);
+      g.destroy();
+    }
+  }
+
   private handleResize(gameSize?: Phaser.Structs.Size): void {
     this.layoutTownBackground(gameSize?.width, gameSize?.height);
   }
@@ -243,8 +519,14 @@ export class WorldScene extends Phaser.Scene {
     this.townBgTile.setTileScale(tileScale, tileScale);
   }
 
-  private getSpriteBottomPadding(key: string): number {
-    const cached = this.spriteBottomPadCache.get(key);
+  private getSpriteBottomPadding(
+    key: string,
+    frameRect?: { x: number; y: number; w: number; h: number } | null
+  ): number {
+    const cacheKey = frameRect
+      ? `${key}:${frameRect.x},${frameRect.y},${frameRect.w},${frameRect.h}`
+      : key;
+    const cached = this.spriteBottomPadCache.get(cacheKey);
     if (cached !== undefined) return cached;
     if (!this.textures.exists(key) || typeof document === 'undefined') {
       return 0;
@@ -256,14 +538,20 @@ export class WorldScene extends Phaser.Scene {
       | undefined;
     if (!src || !src.width || !src.height) return 0;
 
+    const sx = frameRect ? frameRect.x : 0;
+    const sy = frameRect ? frameRect.y : 0;
+    const sw = frameRect ? frameRect.w : src.width;
+    const sh = frameRect ? frameRect.h : src.height;
+    if (sw <= 0 || sh <= 0) return 0;
+
     const canvas = document.createElement('canvas');
-    canvas.width = src.width;
-    canvas.height = src.height;
+    canvas.width = sw;
+    canvas.height = sh;
     const ctx = canvas.getContext('2d');
     if (!ctx) return 0;
 
-    ctx.drawImage(src, 0, 0);
-    const { data, width, height } = ctx.getImageData(0, 0, src.width, src.height);
+    ctx.drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh);
+    const { data, width, height } = ctx.getImageData(0, 0, sw, sh);
     let maxY = height - 1;
     let found = false;
     for (let y = height - 1; y >= 0 && !found; y--) {
@@ -278,14 +566,19 @@ export class WorldScene extends Phaser.Scene {
     }
 
     const pad = found ? height - 1 - maxY : 0;
-    this.spriteBottomPadCache.set(key, pad);
+    this.spriteBottomPadCache.set(cacheKey, pad);
     return pad;
   }
 
   public loadMap(mapId: string, spawnX?: number, spawnY?: number): void {
+    this.resetMobilityState();
+    this.cleanupPlayerAnimations();
+    this.clearGroundDrops();
     this.children.removeAll(true);
     this.townBgTile = undefined;
     this.monsters = [];
+    this.liveNpcs = [];
+    this.activeInteractingNpcId = null;
     this.npcMarkers.clear();
     this.isClimbing = false;
 
@@ -418,26 +711,48 @@ export class WorldScene extends Phaser.Scene {
         (p) => npc.x >= p.x && npc.x <= p.x + p.width && p.y >= npc.y
       );
       const groundY = groundPlat ? groundPlat.y : npc.y + 35;
+      const npcSpec = getNpcSheetSpec(npc.id);
+      const npcMeta = this.npcSheetMeta.get(npc.id);
 
-      if (this.textures.exists(npc.id)) {
-        const bottomPad = this.getSpriteBottomPadding(npc.id);
-        this.add
-          .sprite(npc.x, groundY + bottomPad, npc.id)
-          .setOrigin(0.5, 1)
-          .setScale(1)
+      let npcSprite: Phaser.GameObjects.Sprite | undefined;
+      let fallbackRect: Phaser.GameObjects.Rectangle | undefined;
+      let fallbackHead: Phaser.GameObjects.Arc | undefined;
+
+      if (npcMeta && this.textures.exists(npcMeta.textureKey)) {
+        const bottomPad = this.getSpriteBottomPadding(
+          npcMeta.textureKey,
+          npcMeta.firstFrameRect
+        );
+        npcSprite = this.add
+          .sprite(npc.x, groundY + bottomPad, npcMeta.textureKey, '0')
+          .setOrigin(npcMeta.pivot.x, npcMeta.pivot.y)
+          .setScale(npcMeta.scale)
           .setDepth(5);
+        const idleKey = `${npcMeta.animPrefix}_idle`;
+        if (this.anims.exists(idleKey)) {
+          npcSprite.play(idleKey);
+        }
       } else {
-        this.add.rectangle(npc.x, npc.y, 24, 38, 0x38bdf8, 0.9).setDepth(5);
-        this.add.circle(npc.x, npc.y - 24, 8, 0xfde68a).setDepth(5);
+        fallbackRect = this.add
+          .rectangle(npc.x, npc.y, 24, 38, 0x38bdf8, 0.9)
+          .setDepth(5);
+        fallbackHead = this.add
+          .circle(npc.x, npc.y - 24, 8, 0xfde68a)
+          .setDepth(5);
       }
 
-      this.addWorldText(npc.x, groundY - 76, `${npc.name}\n[${npc.role}] (E)`, {
-        fontSize: '11px',
-        align: 'center',
-        color: '#e0f2fe',
-        backgroundColor: '#0f172ab3',
-        padding: { x: 4, y: 2 },
-      })
+      const nameplate = this.addWorldText(
+        npc.x,
+        groundY - 76,
+        `${npc.name}\n[${npc.role}] (E)`,
+        {
+          fontSize: '11px',
+          align: 'center',
+          color: '#e0f2fe',
+          backgroundColor: '#0f172ab3',
+          padding: { x: 4, y: 2 },
+        }
+      )
         .setOrigin(0.5)
         .setDepth(6);
 
@@ -452,6 +767,35 @@ export class WorldScene extends Phaser.Scene {
         .setDepth(7)
         .setVisible(false);
       this.npcMarkers.set(npc.id, marker);
+
+      const platMinX = groundPlat ? groundPlat.x : 0;
+      const platMaxX = groundPlat ? groundPlat.x + groundPlat.width : map.width;
+      const bounds = computeRoamBounds(npc.x, 55, platMinX, platMaxX, 20);
+      const animPrefix = npcMeta?.animPrefix ?? npcSpec?.animPrefix ?? npc.id;
+      const canWalk = Boolean(
+        npcSprite && this.anims.exists(`${animPrefix}_walk`)
+      );
+
+      this.liveNpcs.push({
+        id: npc.id,
+        sprite: npcSprite,
+        fallbackRect,
+        fallbackHead,
+        nameplate,
+        marker,
+        roam: createNpcRoamState({
+          npcId: npc.id,
+          animPrefix,
+          homeX: npc.x,
+          y: groundY,
+          minX: bounds.minX,
+          maxX: bounds.maxX,
+          roamRadius: 55,
+          moveSpeed: 28,
+          canWalk,
+          defaultFacing: npcSpec?.defaultFacing ?? 1,
+        }),
+      });
     }
     this.refreshNpcMarkers();
 
@@ -511,13 +855,32 @@ export class WorldScene extends Phaser.Scene {
     playerBody.setCollideWorldBounds(true);
 
     // Visual rig anchored at the feet (body bottom = container.y + 21)
-    const playerKey = this.textures.exists('player_base') ? 'player_base' : 'player_box';
-    const playerBottomPad = this.getSpriteBottomPadding(playerKey);
+    const hasPlayerSheet =
+      this.playerSheetMeta !== null &&
+      this.textures.exists(this.playerSheetMeta.textureKey);
+    const playerKey = hasPlayerSheet
+      ? this.playerSheetMeta!.textureKey
+      : 'player_box';
+    const playerPivot = this.playerSheetMeta?.pivot ?? { x: 0.5, y: 1 };
+    const playerScale = this.playerSheetMeta?.scale ?? 1;
+    const playerBottomPad = this.getSpriteBottomPadding(
+      playerKey,
+      this.playerSheetMeta?.firstFrameRect
+    );
     this.playerRig = this.add.container(0, 21);
     this.playerBaseSprite = this.add
-      .sprite(0, playerBottomPad, playerKey)
-      .setOrigin(0.5, 1);
+      .sprite(0, playerBottomPad, playerKey, hasPlayerSheet ? '0' : undefined)
+      .setOrigin(playerPivot.x, playerPivot.y)
+      .setScale(playerScale);
+    this.playerBaseSprite.on(
+      Phaser.Animations.Events.ANIMATION_COMPLETE,
+      this.handlePlayerAnimComplete,
+      this
+    );
     this.playerRig.add(this.playerBaseSprite);
+    if (hasPlayerSheet && this.anims.exists('player_idle')) {
+      this.playerBaseSprite.play('player_idle', true);
+    }
 
     // Paper-doll layers. Anchors and offsets live in equipmentVisuals.ts.
     // playerRig.scaleX mirrors for left-facing, so children stay unflipped
@@ -550,15 +913,17 @@ export class WorldScene extends Phaser.Scene {
     this.playerBobOffset = 0;
     this.playerBaseSprite.y = this.playerBaseY;
     this.playerIdleTween?.stop();
-    this.playerIdleTween = this.tweens.add({
-      targets: this,
-      playerBobOffset: 1.5,
-      duration: 650,
-      ease: 'Sine.easeInOut',
-      yoyo: true,
-      repeat: -1,
-      onUpdate: () => this.applyIdleBob(),
-    });
+    if (!hasPlayerSheet) {
+      this.playerIdleTween = this.tweens.add({
+        targets: this,
+        playerBobOffset: 1.5,
+        duration: 650,
+        ease: 'Sine.easeInOut',
+        yoyo: true,
+        repeat: -1,
+        onUpdate: () => this.applyIdleBob(),
+      });
+    }
 
     this.syncEquipmentVisuals();
 
@@ -675,8 +1040,11 @@ export class WorldScene extends Phaser.Scene {
     y: number,
     patrolRadius: number
   ): void {
-    const texKey = `mob_${def.id}`;
-    if (!this.textures.exists(texKey)) {
+    const mobSpec = getMobSheetSpec(def.id);
+    const mobMeta = this.mobSheetMeta.get(def.id);
+    const hasSheet = Boolean(mobMeta && this.textures.exists(mobMeta.textureKey));
+    const texKey = hasSheet ? mobMeta!.textureKey : `mob_${def.id}`;
+    if (!hasSheet && !this.textures.exists(texKey)) {
       const g = this.add.graphics();
       const col = Phaser.Display.Color.HexStringToColor(def.colorHex).color;
       g.fillStyle(col, 1);
@@ -688,7 +1056,20 @@ export class WorldScene extends Phaser.Scene {
       g.destroy();
     }
 
-    const sprite = this.physics.add.sprite(x, y, texKey);
+    const sprite = this.physics.add.sprite(
+      x,
+      y,
+      texKey,
+      hasSheet ? '0' : undefined
+    );
+    if (hasSheet && mobMeta) {
+      sprite.setOrigin(mobMeta.pivot.x, mobMeta.pivot.y);
+      sprite.setScale(mobMeta.scale);
+      const idleKey = `${mobSpec?.animPrefix ?? mobMeta.animPrefix}_idle`;
+      if (this.anims.exists(idleKey)) {
+        sprite.play(idleKey);
+      }
+    }
     sprite.setCollideWorldBounds(true);
     this.physics.add.collider(sprite, this.platforms);
 
@@ -740,6 +1121,12 @@ export class WorldScene extends Phaser.Scene {
     if (this.invulnTimer > 0) this.invulnTimer -= dt;
     if (this.jumpBufferTimer > 0) this.jumpBufferTimer -= dt;
     if (this.portalCooldown > 0) this.portalCooldown -= dt;
+    if (this.dashTimerSec > 0) {
+      this.dashTimerSec = Math.max(0, this.dashTimerSec - dt);
+    }
+    if (this.backflipTimerSec > 0) {
+      this.backflipTimerSec = Math.max(0, this.backflipTimerSec - dt);
+    }
 
     if (body.blocked.down) {
       this.coyoteTimer = 0.1;
@@ -816,19 +1203,27 @@ export class WorldScene extends Phaser.Scene {
     }
 
     if (interactPressed && this.currentMap.npcs?.length) {
-      const nearNpc = this.currentMap.npcs.find(
-        (n) => Math.abs(this.player.x - n.x) < 48 && Math.abs(this.player.y - n.y) < 48
+      const nearLiveNpc = this.liveNpcs.find(
+        (n) =>
+          Math.abs(this.player.x - n.roam.x) < 48 &&
+          Math.abs(this.player.y - n.roam.y) < 48
       );
-      if (nearNpc) {
+      const nearNpc = nearLiveNpc
+        ? this.currentMap.npcs.find((n) => n.id === nearLiveNpc.id)
+        : undefined;
+      if (nearNpc && nearLiveNpc) {
+        const npcX = nearLiveNpc.roam.x;
+        const npcY = nearLiveNpc.roam.y;
         const questUpdates = recordNpcTalk(char, nearNpc.id);
         if (questUpdates.length > 0) {
-          this.spawnFloatingText(nearNpc.x, nearNpc.y - 82, 'Quest Updated!', '#fde047');
+          this.spawnFloatingText(npcX, npcY - 82, 'Quest Updated!', '#fde047');
         }
         this.store.notify();
         if (MODAL_NPC_IDS.has(nearNpc.id) && this.npcInteractHandler) {
+          this.activeInteractingNpcId = nearNpc.id;
           this.npcInteractHandler(nearNpc.id);
         } else {
-          this.spawnFloatingText(nearNpc.x, nearNpc.y - 62, nearNpc.dialogue, '#bae6fd');
+          this.spawnFloatingText(npcX, npcY - 62, nearNpc.dialogue, '#bae6fd');
         }
       }
     }
@@ -861,7 +1256,9 @@ export class WorldScene extends Phaser.Scene {
       facing: this.facing,
     });
 
-    this.facing = events.newFacing;
+    if (this.dashTimerSec <= 0 && this.backflipTimerSec <= 0) {
+      this.facing = events.newFacing;
+    }
     this.playerRig.setScale(
       this.facing < 0 ? -1 : 1,
       this.combatFsm.state === 'SkillCast' ? 0.92 : 1.0
@@ -895,11 +1292,31 @@ export class WorldScene extends Phaser.Scene {
       if (newDir !== null) {
         this.facing = newDir;
         this.playerRig.setScale(this.facing < 0 ? -1 : 1, 1.0);
+        this.triggerPlayerOneShot('player_attack');
       }
     }
 
-    // Apply Movement & Jumping
-    if (this.isClimbing) {
+    // Apply Movement & Jumping (dash/backflip timers lock vx & prevent clobbering)
+    if (this.dashTimerSec > 0) {
+      this.isClimbing = false;
+      body.setAllowGravity(false);
+      body.setVelocityX(this.dashDir * this.dashSpeed);
+      body.setVelocityY(0);
+    } else if (this.backflipTimerSec > 0) {
+      this.isClimbing = false;
+      body.setAllowGravity(true);
+      body.setVelocityX(this.backflipDir * this.backflipSpeed);
+      if (
+        body.blocked.down &&
+        body.velocity.y >= 0 &&
+        this.backflipTimerSec < 0.3
+      ) {
+        this.backflipTimerSec = 0;
+        this.backflipTween?.stop();
+        this.backflipTween = undefined;
+        this.playerRig.setAngle(0);
+      }
+    } else if (this.isClimbing) {
       body.setAllowGravity(false);
       body.setVelocityX(0);
       if (upHeld) body.setVelocityY(-140);
@@ -930,13 +1347,181 @@ export class WorldScene extends Phaser.Scene {
     }
 
     // Subtle visual animation state feedback on player rig
-    const windupScale = this.combatFsm.state === 'BasicAttackWindup' ? 1.08 : 1.0;
+    const windupScale =
+      !this.playerSheetMeta && this.combatFsm.state === 'BasicAttackWindup'
+        ? 1.08
+        : 1.0;
+    const skillSquash =
+      !this.playerSheetMeta && this.combatFsm.state === 'SkillCast' ? 0.92 : 1.0;
     this.playerRig.setScale(
       (this.facing < 0 ? -1 : 1) * windupScale,
-      this.combatFsm.state === 'SkillCast' ? 0.92 : 1.0
+      skillSquash
     );
 
+    this.updatePlayerAnimation(dt, moveX, body);
+    this.updateNpcs(dt);
     this.updateMonsters(dt);
+    this.updateGroundDrops(dt);
+  }
+
+  private spawnGroundDrop(itemId: string, x: number, groundY: number): void {
+    const def = ITEM_DEFINITIONS[itemId];
+    if (!def) return;
+
+    while (this.groundDrops.length >= MAX_GROUND_DROPS) {
+      const oldest = this.groundDrops.find((d) => !d.collected);
+      if (!oldest) return;
+      const idx = this.groundDrops.indexOf(oldest);
+      if (idx !== -1) this.groundDrops.splice(idx, 1);
+      this.destroyGroundDropVisual(oldest);
+    }
+
+    const dropX = x + (Math.random() * 36 - 18);
+    const textureKey = `drop_gem_${def.rarity}`;
+    const key = this.textures.exists(textureKey) ? textureKey : 'drop_gem_common';
+
+    const container = this.add.container(dropX, groundY).setDepth(15);
+    const icon = this.add.image(0, -18, key);
+    const label = this.addWorldText(0, 16, def.name, {
+      fontSize: '9px',
+      color: '#e2e8f0',
+      backgroundColor: '#0f172a99',
+      padding: { x: 3, y: 1 },
+    }).setOrigin(0.5);
+    container.add([icon, label]);
+
+    const drop: LiveGroundDrop = {
+      itemId,
+      container,
+      icon,
+      x: dropX,
+      groundY,
+      ageSec: 0,
+      despawnTimer: DROP_DESPAWN_SEC,
+      bobPhase: Math.random() * Math.PI * 2,
+      baseIconY: 0,
+      settled: false,
+      collected: false,
+      destroyed: false,
+      fullCooldown: 0,
+    };
+
+    this.groundDrops.push(drop);
+
+    this.tweens.add({
+      targets: icon,
+      y: -62,
+      duration: DROP_POP_UP_MS,
+      ease: 'Quad.easeOut',
+      onComplete: () => {
+        if (drop.destroyed) return;
+        this.tweens.add({
+          targets: icon,
+          y: 0,
+          duration: DROP_POP_DOWN_MS,
+          ease: 'Bounce.easeOut',
+          onComplete: () => {
+            if (drop.destroyed) return;
+            drop.settled = true;
+          },
+        });
+      },
+    });
+  }
+
+  private destroyGroundDropVisual(drop: LiveGroundDrop): void {
+    if (drop.destroyed) return;
+    drop.destroyed = true;
+    drop.collected = true;
+    this.tweens.killTweensOf(drop.icon);
+    this.tweens.killTweensOf(drop.container);
+    if (drop.container.scene) {
+      drop.container.destroy(true);
+    }
+  }
+
+  private clearGroundDrops(): void {
+    for (const drop of this.groundDrops) {
+      this.destroyGroundDropVisual(drop);
+    }
+    this.groundDrops = [];
+  }
+
+  private updateGroundDrops(dt: number): void {
+    const char = this.store.getActiveCharacter();
+
+    for (let i = this.groundDrops.length - 1; i >= 0; i--) {
+      const drop = this.groundDrops[i];
+      if (drop.collected) continue;
+
+      drop.ageSec += dt;
+      drop.despawnTimer -= dt;
+      if (drop.fullCooldown > 0) drop.fullCooldown -= dt;
+
+      if (drop.despawnTimer <= 0) {
+        drop.collected = true;
+        this.tweens.killTweensOf(drop.icon);
+        this.tweens.killTweensOf(drop.container);
+        this.tweens.add({
+          targets: drop.container,
+          alpha: 0,
+          duration: DROP_FADE_MS,
+          onComplete: () => {
+            const idx = this.groundDrops.indexOf(drop);
+            if (idx !== -1) this.groundDrops.splice(idx, 1);
+            this.destroyGroundDropVisual(drop);
+          },
+        });
+        continue;
+      }
+
+      if (drop.settled) {
+        drop.icon.y =
+          drop.baseIconY + Math.sin(drop.ageSec * 3 + drop.bobPhase) * 3;
+      }
+
+      if (drop.ageSec < DROP_PICKUP_DELAY_SEC) continue;
+      if (Math.abs(this.player.x - drop.x) > DROP_PICKUP_HALF_W) continue;
+      if (Math.abs(this.player.y - drop.groundY) > DROP_PICKUP_HALF_H) continue;
+
+      const def = ITEM_DEFINITIONS[drop.itemId];
+      if (!def) {
+        const idx = this.groundDrops.indexOf(drop);
+        if (idx !== -1) this.groundDrops.splice(idx, 1);
+        this.destroyGroundDropVisual(drop);
+        continue;
+      }
+
+      const inst = createItemInstance(drop.itemId);
+      if (addItemToBag(char, inst)) {
+        const idx = this.groundDrops.indexOf(drop);
+        if (idx !== -1) this.groundDrops.splice(idx, 1);
+        this.destroyGroundDropVisual(drop);
+        this.spawnFloatingText(
+          drop.x,
+          drop.groundY - 22,
+          `Loot: ${def.name}`,
+          '#c084fc'
+        );
+        this.store.notify();
+      } else if (drop.fullCooldown <= 0) {
+        drop.fullCooldown = DROP_FULL_COOLDOWN_SEC;
+        this.spawnFloatingText(
+          drop.x,
+          drop.groundY - 22,
+          'Bag Full',
+          '#fca5a5'
+        );
+        this.tweens.killTweensOf(drop.container);
+        this.tweens.add({
+          targets: drop.container,
+          y: drop.groundY - 8,
+          duration: 110,
+          yoyo: true,
+          ease: 'Quad.easeOut',
+        });
+      }
+    }
   }
 
   private performBasicAttackHit(target: LiveMonster): void {
@@ -1011,6 +1596,15 @@ export class WorldScene extends Phaser.Scene {
 
   private executeSkillEffect(skill: SkillDefinition): void {
     const char = this.store.getActiveCharacter();
+    const dashDistancePx = (skill as { dashDistancePx?: number }).dashDistancePx;
+    const isBackflip =
+      skill.id === 'backflip' || (dashDistancePx ?? 0) < 0;
+
+    if (skill.type !== 'mobility') {
+      this.triggerPlayerOneShot('player_skill');
+    } else if (!isBackflip) {
+      this.triggerPlayerOneShot('player_dash');
+    }
 
     if (skill.id === 'tutorial_world_ender') {
       this.cameras.main.shake(320, 0.015);
@@ -1033,9 +1627,48 @@ export class WorldScene extends Phaser.Scene {
 
     if (skill.type === 'mobility') {
       const body = this.player.body as Phaser.Physics.Arcade.Body;
-      body.setVelocityX(this.facing * 420);
-      body.setVelocityY(-140);
-      this.invulnTimer = Math.max(this.invulnTimer, 0.35);
+      const facingDir: 1 | -1 = this.facing < 0 ? -1 : 1;
+      this.isClimbing = false;
+
+      if (isBackflip) {
+        const dist = Math.abs(dashDistancePx ?? 130);
+        this.dashTimerSec = 0;
+        this.backflipTimerSec = 0.4;
+        this.backflipDir = facingDir === 1 ? -1 : 1;
+        this.backflipSpeed = Math.max(260, dist / this.backflipTimerSec);
+        this.backflipTween?.stop();
+        this.playerRig.setAngle(0);
+        this.backflipTween = this.tweens.add({
+          targets: this.playerRig,
+          angle: 360 * this.backflipDir,
+          duration: Math.round(this.backflipTimerSec * 1000),
+          ease: 'Linear',
+          onComplete: () => {
+            this.backflipTween = undefined;
+            if (this.playerRig) {
+              this.playerRig.setAngle(0);
+            }
+          },
+        });
+        body.setAllowGravity(true);
+        body.setVelocityX(this.backflipDir * this.backflipSpeed);
+        body.setVelocityY(-280);
+        this.invulnTimer = Math.max(this.invulnTimer, 0.4);
+      } else {
+        const dist = Math.abs(dashDistancePx ?? 110);
+        this.backflipTimerSec = 0;
+        this.backflipTween?.stop();
+        this.backflipTween = undefined;
+        this.playerRig.setAngle(0);
+        this.dashTimerSec = 0.2;
+        this.dashDir = facingDir;
+        this.dashSpeed = Math.max(420, dist / this.dashTimerSec);
+        body.setAllowGravity(false);
+        body.setVelocityX(this.dashDir * this.dashSpeed);
+        body.setVelocityY(0);
+        this.invulnTimer = Math.max(this.invulnTimer, 0.35);
+      }
+
       this.spawnFloatingText(this.player.x, this.player.y - 30, skill.name, '#7dd3fc');
     }
 
@@ -1153,15 +1786,13 @@ export class WorldScene extends Phaser.Scene {
       );
     }
 
-    for (const drop of m.def.dropTable) {
-      if (Math.random() < drop.chance) {
-        const def = ITEM_DEFINITIONS[drop.itemId];
-        if (!def || def.category !== 'equipment') continue;
-        const inst = createItemInstance(def.id);
-        if (addItemToBag(char, inst)) {
-          this.spawnFloatingText(m.sprite.x, m.sprite.y - 56, `Loot: ${def.name}`, '#c084fc');
-        }
-      }
+    const drops = rollDropTable(m.def.dropTable);
+    for (const itemId of drops) {
+      this.spawnGroundDrop(
+        itemId,
+        m.sprite.x,
+        m.sprite.y + m.def.height * 0.5 - 6
+      );
     }
 
     const questUpdates = recordMonsterKill(char, m.def.id);
@@ -1405,7 +2036,9 @@ export class WorldScene extends Phaser.Scene {
     const hit = calculateDamage(rawAtk, 1.0, defense, 0, 1.5, 0.99);
     char.hp = Math.max(0, char.hp - hit.damage);
     this.invulnTimer = 0.6;
+    this.resetMobilityState();
     this.combatFsm.applyHitstun(0.2);
+    this.triggerPlayerOneShot('player_hurt');
     this.spawnFloatingText(this.player.x, this.player.y - 30, `-${hit.damage}`, '#f87171');
 
     if (char.hp <= 0) {

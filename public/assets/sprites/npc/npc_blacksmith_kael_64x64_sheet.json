@@ -1,0 +1,139 @@
+{
+  "name": "npc blacksmith kael 64x64",
+  "image": "npc_blacksmith_kael_64x64_sheet.png",
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "sheetWidth": 398,
+  "sheetHeight": 134,
+  "pivot": {
+    "x": 0.5,
+    "y": 1
+  },
+  "scale": 1,
+  "animations": {
+    "Idle": {
+      "fps": 4,
+      "loopMode": "loop",
+      "frames": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "Walk": {
+      "fps": 7,
+      "loopMode": "loop",
+      "frames": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    }
+  },
+  "frames": [
+    {
+      "index": 0,
+      "animation": "Idle",
+      "frame": 0,
+      "x": 2,
+      "y": 2,
+      "w": 64,
+      "h": 64,
+      "durationMs": 300
+    },
+    {
+      "index": 1,
+      "animation": "Idle",
+      "frame": 1,
+      "x": 68,
+      "y": 2,
+      "w": 64,
+      "h": 64,
+      "durationMs": 250
+    },
+    {
+      "index": 2,
+      "animation": "Idle",
+      "frame": 2,
+      "x": 134,
+      "y": 2,
+      "w": 64,
+      "h": 64,
+      "durationMs": 325
+    },
+    {
+      "index": 3,
+      "animation": "Idle",
+      "frame": 3,
+      "x": 200,
+      "y": 2,
+      "w": 64,
+      "h": 64,
+      "durationMs": 275
+    },
+    {
+      "index": 4,
+      "animation": "Walk",
+      "frame": 0,
+      "x": 2,
+      "y": 68,
+      "w": 64,
+      "h": 64,
+      "durationMs": 143
+    },
+    {
+      "index": 5,
+      "animation": "Walk",
+      "frame": 1,
+      "x": 68,
+      "y": 68,
+      "w": 64,
+      "h": 64,
+      "durationMs": 143
+    },
+    {
+      "index": 6,
+      "animation": "Walk",
+      "frame": 2,
+      "x": 134,
+      "y": 68,
+      "w": 64,
+      "h": 64,
+      "durationMs": 143
+    },
+    {
+      "index": 7,
+      "animation": "Walk",
+      "frame": 3,
+      "x": 200,
+      "y": 68,
+      "w": 64,
+      "h": 64,
+      "durationMs": 143
+    },
+    {
+      "index": 8,
+      "animation": "Walk",
+      "frame": 4,
+      "x": 266,
+      "y": 68,
+      "w": 64,
+      "h": 64,
+      "durationMs": 143
+    },
+    {
+      "index": 9,
+      "animation": "Walk",
+      "frame": 5,
+      "x": 332,
+      "y": 68,
+      "w": 64,
+      "h": 64,
+      "durationMs": 143
+    }
+  ]
+}
