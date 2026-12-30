@@ -114,6 +114,13 @@ export function equipItemFromBag(
     return { ok: false, reason: `Slot "${targetSlot}" is not unlocked in M1` };
   }
 
+  const equippedWeaponDef = char.equipment.weapon
+    ? ITEM_DEFINITIONS[char.equipment.weapon.defId]
+    : undefined;
+  if (targetSlot === 'offhand' && equippedWeaponDef?.twoHanded === true) {
+    return { ok: false, reason: 'Two-handed weapon equipped' };
+  }
+
   const previous = char.equipment[targetSlot];
   char.bag.splice(idx, 1);
   if (previous) {
@@ -121,6 +128,16 @@ export function equipItemFromBag(
   }
   item.updatedAtMs = Date.now();
   char.equipment[targetSlot] = item;
+
+  // Equipping a two-handed weapon moves the offhand item back to the bag.
+  if (targetSlot === 'weapon' && def.twoHanded === true) {
+    const offhand = char.equipment.offhand;
+    if (offhand) {
+      delete char.equipment.offhand;
+      offhand.updatedAtMs = Date.now();
+      char.bag.push(offhand);
+    }
+  }
   return { ok: true };
 }
 

@@ -13,6 +13,13 @@ export interface GenericSheetAnimDef {
   frames: number[];
 }
 
+export interface GenericSheetAnchor {
+  /** X position in frame-local pixels (right-facing, from frame top-left). */
+  x: number;
+  /** Y position in frame-local pixels (right-facing, from frame top-left). */
+  y: number;
+}
+
 export interface GenericSheetFrameDef {
   index: number;
   animation?: string;
@@ -22,6 +29,8 @@ export interface GenericSheetFrameDef {
   w: number;
   h: number;
   durationMs?: number;
+  /** Optional attachment points (for example head, handLeft, handRight). */
+  anchors?: Record<string, GenericSheetAnchor>;
 }
 
 export interface GenericSheetJson {
@@ -47,6 +56,8 @@ export interface RegisteredSheetMeta {
   frameHeight: number;
   animationKeys: string[];
   firstFrameRect: { x: number; y: number; w: number; h: number } | null;
+  /** Attachment points per frame key (the string frame index used by animations). */
+  frameAnchors: Record<string, Record<string, GenericSheetAnchor>>;
 }
 
 export interface SpriteSheetSpec {
@@ -129,7 +140,84 @@ export const NPC_SHEET_SPECS: readonly SpriteSheetSpec[] = [
  * Staged mob sheets under public/assets/sprites/mobs/.
  * Unlisted mobs remain on procedural placeholder textures until their sheets land.
  */
-export const MOB_SHEET_SPECS: readonly SpriteSheetSpec[] = [];
+export const MOB_SHEET_SPECS: readonly SpriteSheetSpec[] = [
+  {
+    id: 'forest_rabbit',
+    category: 'mobs',
+    baseName: 'forest_rabbit_sheet',
+    textureKey: 'mob_forest_rabbit_sheet',
+    jsonKey: 'mob_forest_rabbit_sheet_json',
+    animPrefix: 'forest_rabbit',
+  },
+  {
+    id: 'spore_mushroom',
+    category: 'mobs',
+    baseName: 'spore_mushroom_sheet',
+    textureKey: 'mob_spore_mushroom_sheet',
+    jsonKey: 'mob_spore_mushroom_sheet_json',
+    animPrefix: 'spore_mushroom',
+  },
+  {
+    id: 'moss_slime',
+    category: 'mobs',
+    baseName: 'moss_slime_sheet',
+    textureKey: 'mob_moss_slime_sheet',
+    jsonKey: 'mob_moss_slime_sheet_json',
+    animPrefix: 'moss_slime',
+  },
+  {
+    id: 'moss_slime_king',
+    category: 'mobs',
+    baseName: 'moss_slime_king_sheet',
+    textureKey: 'mob_moss_slime_king_sheet',
+    jsonKey: 'mob_moss_slime_king_sheet_json',
+    animPrefix: 'moss_slime_king',
+  },
+];
+
+/**
+ * Wired animation names per mob sheet. Clips that are not listed stay
+ * registered from the manifest but are not driven by enemy AI.
+ */
+export interface MobAnimSet {
+  idle: string;
+  move: string;
+  attack?: string;
+  hurt?: string;
+  /** Reserved for the Elite variant only (for example Spore Puff). */
+  special?: string;
+}
+
+export const MOB_ANIM_SETS: Record<string, MobAnimSet> = {
+  forest_rabbit: {
+    idle: 'Idle',
+    move: 'Hop',
+    attack: 'Headbutt',
+    hurt: 'Hurt',
+  },
+  spore_mushroom: {
+    idle: 'Idle',
+    move: 'Waddle',
+    attack: 'Headbonk',
+    hurt: 'Hurt',
+    special: 'Spore Puff',
+  },
+  moss_slime: {
+    idle: 'Idle',
+    move: 'Hop',
+    hurt: 'Hurt',
+  },
+  moss_slime_king: {
+    idle: 'Idle',
+    move: 'Slither',
+    attack: 'Ground Slam',
+    hurt: 'Hurt',
+  },
+};
+
+export function getMobAnimSet(sheetId: string): MobAnimSet {
+  return MOB_ANIM_SETS[sheetId] ?? { idle: 'Idle', move: 'Walk' };
+}
 
 export function getNpcSheetSpec(npcId: string): SpriteSheetSpec | undefined {
   return NPC_SHEET_SPECS.find((s) => s.id === npcId);
@@ -141,6 +229,27 @@ export function getMobSheetSpec(monsterId: string): SpriteSheetSpec | undefined 
 
 export function buildAnimationKey(animPrefix: string, animName: string): string {
   return `${animPrefix}_${animName.toLowerCase()}`;
+}
+
+/**
+ * Converts a frame-local anchor pixel into sprite-local pixels (for example
+ * rig-local space where the sprite origin sits at the feet).
+ */
+export function resolveFrameAnchorLocal(
+  anchor: GenericSheetAnchor,
+  sheet: {
+    pivot: GenericSheetPivot;
+    frameWidth: number;
+    frameHeight: number;
+    scale: number;
+  },
+  spriteX: number,
+  spriteY: number
+): { x: number; y: number } {
+  return {
+    x: spriteX + (anchor.x - sheet.frameWidth * sheet.pivot.x) * sheet.scale,
+    y: spriteY + (anchor.y - sheet.frameHeight * sheet.pivot.y) * sheet.scale,
+  };
 }
 
 export function parseGenericSheetJson(raw: unknown): GenericSheetJson | null {
@@ -175,6 +284,18 @@ export function parseGenericSheetJson(raw: unknown): GenericSheetJson | null {
       typeof fr.w === 'number' &&
       typeof fr.h === 'number'
     ) {
+      const anchors: Record<string, GenericSheetAnchor> | undefined = {};
+      if (fr.anchors && typeof fr.anchors === 'object') {
+        for (const [anchorName, rawAnchor] of Object.entries(
+          fr.anchors as Record<string, unknown>
+        )) {
+          if (!rawAnchor || typeof rawAnchor !== 'object') continue;
+          const a = rawAnchor as Record<string, unknown>;
+          if (typeof a.x === 'number' && typeof a.y === 'number') {
+            anchors[anchorName] = { x: a.x, y: a.y };
+          }
+        }
+      }
       frames.push({
         index: fr.index,
         animation: typeof fr.animation === 'string' ? fr.animation : undefined,
@@ -184,6 +305,7 @@ export function parseGenericSheetJson(raw: unknown): GenericSheetJson | null {
         w: fr.w,
         h: fr.h,
         durationMs: typeof fr.durationMs === 'number' ? fr.durationMs : undefined,
+        anchors: anchors && Object.keys(anchors).length > 0 ? anchors : undefined,
       });
     }
   }
@@ -314,6 +436,13 @@ export function registerGenericSheet(
     }
   }
 
+  const frameAnchors: Record<string, Record<string, GenericSheetAnchor>> = {};
+  for (const f of data.frames) {
+    if (f.anchors && Object.keys(f.anchors).length > 0) {
+      frameAnchors[String(f.index)] = f.anchors;
+    }
+  }
+
   const first = data.frames[0];
   return {
     name: data.name,
@@ -327,5 +456,6 @@ export function registerGenericSheet(
     firstFrameRect: first
       ? { x: first.x, y: first.y, w: first.w, h: first.h }
       : null,
+    frameAnchors,
   };
 }

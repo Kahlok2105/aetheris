@@ -95,14 +95,32 @@ const ATTR_LIST: Array<{ key: keyof AttributeStats; label: string; effect: strin
   { key: 'wisdom', label: 'Wisdom', effect: '+MP, MP Regen, CDR' },
 ];
 
+function formatPercentBonus(value: number): number {
+  return Number((value * 100).toFixed(1));
+}
+
 function formatItemBonuses(def: ItemDefinition | null | undefined): string {
-  if (!def) return '';
+  if (!def?.statBonuses) return '';
+  const b = def.statBonuses;
   const parts: string[] = [];
-  if (def.statBonuses?.attack) parts.push(`+${def.statBonuses.attack} Atk`);
-  if (def.statBonuses?.defense) parts.push(`+${def.statBonuses.defense} Def`);
-  if (def.statBonuses?.maxHp) parts.push(`+${def.statBonuses.maxHp} HP`);
-  if (def.statBonuses?.maxMp) parts.push(`+${def.statBonuses.maxMp} MP`);
-  if (def.statBonuses?.moveSpeed) parts.push(`+${Math.round(def.statBonuses.moveSpeed)} Spd`);
+  if (b.attack) parts.push(`+${b.attack} Atk`);
+  if (b.defense) parts.push(`+${b.defense} Def`);
+  if (b.maxHp) parts.push(`+${b.maxHp} HP`);
+  if (b.maxMp) parts.push(`+${b.maxMp} MP`);
+  if (b.moveSpeed) parts.push(`+${Math.round(b.moveSpeed)} Spd`);
+  if (b.attackSpeed) parts.push(`+${formatPercentBonus(b.attackSpeed)}% Atk Spd`);
+  if (b.critChance) parts.push(`+${formatPercentBonus(b.critChance)}% Crit`);
+  if (b.evasion) parts.push(`+${formatPercentBonus(b.evasion)}% Eva`);
+  if (b.jumpForce) parts.push(`+${Math.round(b.jumpForce)} Jump`);
+  if (b.hpRegen) parts.push(`+${b.hpRegen} HP/s`);
+  if (b.mpRegen) parts.push(`+${b.mpRegen} MP/s`);
+  if (b.hpOnHit) parts.push(`+${b.hpOnHit} HP on Hit`);
+  if (b.knockbackResist) {
+    parts.push(`+${formatPercentBonus(b.knockbackResist)}% KB Res`);
+  }
+  if (b.cooldownReduction) {
+    parts.push(`+${formatPercentBonus(b.cooldownReduction)}% CDR`);
+  }
   return parts.join(', ');
 }
 
@@ -262,12 +280,16 @@ export function GameModals({
         <>
           <div class="char-header">
             <div class="char-header__preview" aria-hidden="true">
-              <img
-                src="assets/sprites/player_base_64x64.png"
-                alt=""
-                width={56}
-                height={56}
+              <span
                 class="pixel-sprite"
+                style={{
+                  width: '56px',
+                  height: '56px',
+                  backgroundImage: "url('assets/sprites/player/playerbase_sheet.png')",
+                  backgroundRepeat: 'no-repeat',
+                  backgroundPosition: `${-2 * (56 / 64)}px ${-2 * (56 / 64)}px`,
+                  backgroundSize: `${398 * (56 / 64)}px ${464 * (56 / 64)}px`,
+                }}
               />
             </div>
             <div class="char-header__info">
@@ -601,12 +623,16 @@ export function GameModals({
 
                   <div class="paperdoll-cross__center">
                     <div class="paperdoll-avatar" aria-hidden="true">
-                      <img
-                        src="assets/sprites/player_base_64x64.png"
-                        alt=""
-                        width={64}
-                        height={64}
+                      <span
                         class="pixel-sprite"
+                        style={{
+                          width: '64px',
+                          height: '64px',
+                          backgroundImage: "url('assets/sprites/player/playerbase_sheet.png')",
+                          backgroundRepeat: 'no-repeat',
+                          backgroundPosition: '-2px -2px',
+                          backgroundSize: '398px 464px',
+                        }}
                       />
                     </div>
                   </div>

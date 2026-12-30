@@ -1,5 +1,32 @@
 export type EquipAnchorSlot = 'hat' | 'weapon' | 'gloves' | 'offhand';
 
+/** Attachment point names that a sprite sheet frame can provide. */
+export type EquipAttachKey = 'head' | 'handRight' | 'handLeft';
+
+export interface EquipAttachPoint {
+  x: number;
+  y: number;
+}
+
+/** Each equipment slot follows one body attachment point. */
+export const SLOT_ATTACH_KEY: Record<EquipAnchorSlot, EquipAttachKey> = {
+  hat: 'head',
+  weapon: 'handRight',
+  gloves: 'handLeft',
+  offhand: 'handLeft',
+};
+
+/**
+ * Fallback attachment points in rig-local pixels (right-facing, origin at the
+ * feet). Used when a sheet has no anchors for the current frame, or when the
+ * fallback box sprite is shown.
+ */
+export const DEFAULT_ATTACH_POINTS: Record<EquipAttachKey, EquipAttachPoint> = {
+  head: { x: 0, y: -45 },
+  handRight: { x: 11, y: -16 },
+  handLeft: { x: -11, y: -16 },
+};
+
 export interface EquipmentAnchor {
   /** X offset from playerRig origin (feet) in local pixels (right-facing). */
   offsetX: number;
@@ -57,15 +84,16 @@ const BASE_HEAD_WIDTH = PLAYER_BASE_METRICS.headWidthPx;
 
 /**
  * Single source of truth for tuning paper-doll anchors.
- * Coordinates are relative to playerRig (the feet of playerBaseSprite, 64x64,
- * origin 0.5/1). Items are authored for right-facing; playerRig.scaleX = -1
- * mirrors the whole rig for left-facing, so do not negate child angles/flipX.
+ * offsetX/offsetY are relative to the slot's attachment point (SLOT_ATTACH_KEY),
+ * which moves with the current body animation frame. Items are authored for
+ * right-facing; playerRig.scaleX = -1 mirrors the whole rig for left-facing,
+ * so do not negate child angles/flipX.
  * These are also the slot fallback defaults for any new visual entry.
  */
 export const DEFAULT_EQUIPMENT_ANCHORS: Record<EquipAnchorSlot, EquipmentAnchor> = {
   hat: {
     offsetX: 0,
-    offsetY: PLAYER_BASE_METRICS.browY,
+    offsetY: 0,
     originX: 30.5 / 64,
     originY: 26 / 64,
     angle: 0,
@@ -74,8 +102,8 @@ export const DEFAULT_EQUIPMENT_ANCHORS: Record<EquipAnchorSlot, EquipmentAnchor>
     scaleY: 4 / 17,
   },
   weapon: {
-    offsetX: PLAYER_BASE_METRICS.handRight.x,
-    offsetY: PLAYER_BASE_METRICS.handRight.y,
+    offsetX: 0,
+    offsetY: 0,
     originX: 26 / 64,
     originY: 41 / 64,
     angle: 0,
@@ -84,8 +112,8 @@ export const DEFAULT_EQUIPMENT_ANCHORS: Record<EquipAnchorSlot, EquipmentAnchor>
     scaleY: (BASE_HEIGHT * 0.65) / 54.5,
   },
   gloves: {
-    offsetX: PLAYER_BASE_METRICS.handLeft.x,
-    offsetY: PLAYER_BASE_METRICS.handLeft.y,
+    offsetX: 0,
+    offsetY: 0,
     originX: 32 / 64,
     originY: 32 / 64,
     angle: 0,
@@ -94,8 +122,8 @@ export const DEFAULT_EQUIPMENT_ANCHORS: Record<EquipAnchorSlot, EquipmentAnchor>
     scaleY: (BASE_HEAD_WIDTH * 0.38) / 44,
   },
   offhand: {
-    offsetX: PLAYER_BASE_METRICS.handLeft.x,
-    offsetY: PLAYER_BASE_METRICS.handLeft.y,
+    offsetX: 0,
+    offsetY: 0,
     originX: 32 / 64,
     originY: 32 / 64,
     angle: 0,

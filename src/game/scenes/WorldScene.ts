@@ -36,10 +36,15 @@ import {
   recordNpcTalk,
 } from '../../core/systems/quests';
 import {
+  applyRegenTick,
   calculateDamage,
   computeCharacterStats,
+  getPassiveMpRegen,
+  rollEvasion,
 } from '../../core/systems/stats';
 import {
+  buildAnimationKey,
+  getMobAnimSet,
   getMobSheetSpec,
   getNpcSheetSpec,
   getSpriteSheetPaths,
@@ -47,6 +52,7 @@ import {
   NPC_SHEET_SPECS,
   PLAYER_SHEET_SPEC,
   registerGenericSheet,
+  resolveFrameAnchorLocal,
   type RegisteredSheetMeta,
 } from '../animations/genericSheet';
 import {
@@ -61,11 +67,22 @@ import {
   type PlayerOneShotAnimKey,
 } from '../animations/playerAnimState';
 import {
+  computeAnimTimeScale,
+  getWeaponAttackProfile,
+  resolveWeaponKind,
+  type WeaponAttackTiming,
+} from '../animations/weaponSwing';
+import {
+  DEFAULT_ATTACH_POINTS,
   DEFAULT_EQUIPMENT_ANCHORS,
   EQUIPMENT_VISUALS,
   getEquipDebugEnabled,
   resolveEquipmentVisual,
+  SLOT_ATTACH_KEY,
   type EquipAnchorSlot,
+  type EquipAttachKey,
+  type EquipAttachPoint,
+  type EquipmentAnchor,
   type EquipmentVisualEntry,
 } from '../equipmentVisuals';
 import { sharedInput } from '../input/InputManager';
@@ -125,6 +142,14 @@ interface LiveMonster {
   ai: EnemyAiRuntime;
   telegraphCircle?: Phaser.GameObjects.Arc;
   telegraphZone?: Phaser.GameObjects.Rectangle;
+  /** Atlas spec id used for this monster (defaults to def.id). */
+  sheetId: string;
+  /** Sheet meta scale multiplied by def.displayScale. */
+  baseScale: number;
+  /** Per-cast Spore Puff guard: a cast can damage the player only once. */
+  sporePuffHit: boolean;
+  /** Seconds an action clip (hurt, attack, puff recovery) owns the sprite. */
+  animLockTimer: number;
   dead: boolean;
   respawnTimer: number;
 }
@@ -146,6 +171,16 @@ const MODAL_NPC_IDS = new Set([
   'npc_keeper_mira',
 ]);
 
+// Elite Spore Mushroom — Spore Puff (frames 25-30 on the 7 fps clip).
+// Windup = frames 25-27 rooted; hit lands as frame 28 starts; recovery = 28-30.
+const SPORE_PUFF_SHEET_FPS = 7;
+const SPORE_PUFF_WINDUP_SEC = 3 / SPORE_PUFF_SHEET_FPS;
+const SPORE_PUFF_RECOVERY_SEC = 3 / SPORE_PUFF_SHEET_FPS;
+const SPORE_PUFF_RADIUS = 90;
+const SPORE_PUFF_TRIGGER_RANGE_PX = 130;
+const SPORE_PUFF_COOLDOWN_SEC = 4.5;
+const SPORE_PUFF_ATK_MULT = 1.5;
+
 export class WorldScene extends Phaser.Scene {
   private store!: GameStore;
   private currentMap!: MapDefinition;
@@ -157,7 +192,9 @@ export class WorldScene extends Phaser.Scene {
   private equipmentDebug = false;
   private playerBaseY = 0;
   private playerBobOffset = 0;
-  private equipmentLayerBaseY = new Map<Phaser.GameObjects.Image, number>();
+  private equipmentAnchors: Record<EquipAnchorSlot, EquipmentAnchor> = {
+    ...DEFAULT_EQUIPMENT_ANCHORS,
+  };
   private playerIdleTween?: Phaser.Tweens.Tween;
   private townBgTile?: Phaser.GameObjects.TileSprite;
   private spriteBottomPadCache = new Map<string, number>();
@@ -173,6 +210,13 @@ export class WorldScene extends Phaser.Scene {
   private mobSheetMeta = new Map<string, RegisteredSheetMeta>();
   private activePlayerOneShot: PlayerOneShotAnimKey | null = null;
   private oneShotSafetyTimer = 0;
+  private activeAnimTimeScale = 1;
+  private restartOneShotAnim = false;
+  private activeWeaponTween?: Phaser.Tweens.TweenChain;
+  private weaponSwinging = false;
+  /** Swing pose offset composed on top of the current frame's hand anchor. */
+  private weaponSwingOffset = { x: 0, angle: 0 };
+  private pendingSkillImpact?: Phaser.Time.TimerEvent;
   private activeInteractingNpcId: string | null = null;
 
   private facing = 1;
@@ -311,6 +355,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private resetMobilityState(): void {
+    this.cancelWeaponAction();
     this.dashTimerSec = 0;
     this.backflipTimerSec = 0;
     this.backflipTween?.stop();
@@ -328,8 +373,11 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private cleanupPlayerAnimations(): void {
+    this.cancelWeaponAction();
     this.activePlayerOneShot = null;
     this.oneShotSafetyTimer = 0;
+    this.activeAnimTimeScale = 1;
+    this.restartOneShotAnim = false;
     this.playerIdleTween?.stop();
     this.playerIdleTween = undefined;
     if (this.playerBaseSprite) {
@@ -348,16 +396,23 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
-  private triggerPlayerOneShot(key: PlayerOneShotAnimKey): void {
+  private triggerPlayerOneShot(
+    key: PlayerOneShotAnimKey,
+    durationSec?: number
+  ): void {
     if (!this.anims.exists(key)) return;
     if (!canOverrideOneShot(this.activePlayerOneShot, key)) return;
     this.activePlayerOneShot = key;
-    const anim = this.anims.get(key);
-    const durationSec =
-      anim && anim.frameRate > 0
-        ? anim.frames.length / anim.frameRate + 0.15
-        : 0.75;
-    this.oneShotSafetyTimer = Math.max(0.3, durationSec);
+    this.restartOneShotAnim = true;
+    let lockSec = durationSec;
+    if (lockSec === undefined) {
+      const anim = this.anims.get(key);
+      lockSec =
+        anim && anim.frameRate > 0
+          ? anim.frames.length / anim.frameRate + 0.15
+          : 0.75;
+    }
+    this.oneShotSafetyTimer = Math.max(0.1, lockSec);
   }
 
   private updatePlayerAnimation(
@@ -384,6 +439,16 @@ export class WorldScene extends Phaser.Scene {
     });
 
     if (!this.anims.exists(key)) return;
+
+    const desiredTimeScale =
+      this.activePlayerOneShot && key === this.activePlayerOneShot
+        ? this.activeAnimTimeScale
+        : 1;
+    if (this.restartOneShotAnim) {
+      this.restartOneShotAnim = false;
+      this.playerBaseSprite.anims.stop();
+    }
+    this.playerBaseSprite.anims.timeScale = desiredTimeScale;
 
     if (pauseAnimation) {
       if (this.playerBaseSprite.anims.currentAnim?.key !== key) {
@@ -898,7 +963,6 @@ export class WorldScene extends Phaser.Scene {
       gloves: makeEquipmentLayer(DEFAULT_EQUIPMENT_ANCHORS.gloves.depthOffset),
       offhand: makeEquipmentLayer(DEFAULT_EQUIPMENT_ANCHORS.offhand.depthOffset),
     };
-    this.equipmentLayerBaseY.clear();
     for (const slot of EQUIP_ANCHOR_SLOTS) {
       this.playerRig.add(this.equipmentLayers[slot]);
     }
@@ -956,12 +1020,62 @@ export class WorldScene extends Phaser.Scene {
   private applyIdleBob(): void {
     if (!this.playerBaseSprite || !this.equipmentLayers) return;
     this.playerBaseSprite.y = this.playerBaseY - this.playerBobOffset;
+    this.syncEquipmentLayerPoses();
+  }
+
+  /**
+   * Resolves the current body attachment points in rig-local pixels. Sheet
+   * anchors are stored in frame-local pixels; convert them with the sheet
+   * pivot, frame size, scale, and the sprite's bottom padding. Missing anchors
+   * fall back to DEFAULT_ATTACH_POINTS. playerRig.scaleX mirrors the rig for
+   * left-facing, so points stay right-facing and are never negated here.
+   */
+  private getCurrentAttachPoints(): Record<EquipAttachKey, EquipAttachPoint> {
+    const points: Record<EquipAttachKey, EquipAttachPoint> = {
+      head: { ...DEFAULT_ATTACH_POINTS.head },
+      handRight: { ...DEFAULT_ATTACH_POINTS.handRight },
+      handLeft: { ...DEFAULT_ATTACH_POINTS.handLeft },
+    };
+    const meta = this.playerSheetMeta;
+    if (!meta || !this.playerBaseSprite || !this.playerBaseSprite.scene) {
+      return points;
+    }
+    const frameKey = this.playerBaseSprite.frame?.name;
+    const frameAnchors = frameKey ? meta.frameAnchors[frameKey] : undefined;
+    if (!frameAnchors) return points;
+
+    const spriteX = this.playerBaseSprite.x;
+    for (const key of Object.keys(points) as EquipAttachKey[]) {
+      const raw = frameAnchors[key];
+      if (!raw) continue;
+      points[key] = resolveFrameAnchorLocal(
+        raw,
+        meta,
+        spriteX,
+        this.playerBaseY
+      );
+    }
+    return points;
+  }
+
+  /** Places every equipment layer on its slot attachment point for this frame. */
+  private syncEquipmentLayerPoses(): void {
+    if (!this.equipmentLayers || !this.store) return;
+    const points = this.getCurrentAttachPoints();
     for (const slot of EQUIP_ANCHOR_SLOTS) {
       const layer = this.equipmentLayers[slot];
-      const baseY = this.equipmentLayerBaseY.get(layer);
-      if (baseY !== undefined) {
-        layer.y = baseY - this.playerBobOffset;
+      if (!layer || !layer.scene) continue;
+      const anchor = this.equipmentAnchors[slot] ?? DEFAULT_EQUIPMENT_ANCHORS[slot];
+      const point = points[SLOT_ATTACH_KEY[slot]];
+      let x = point.x + anchor.offsetX;
+      const y = point.y + anchor.offsetY - this.playerBobOffset;
+      let angle = anchor.angle;
+      if (slot === 'weapon' && this.weaponSwinging) {
+        x += this.weaponSwingOffset.x;
+        angle += this.weaponSwingOffset.angle;
       }
+      layer.setPosition(x, y);
+      layer.setAngle(angle);
     }
   }
 
@@ -982,36 +1096,36 @@ export class WorldScene extends Phaser.Scene {
       const layer = this.equipmentLayers[slot];
       const visual = activeVisuals[slot];
       const fallback = DEFAULT_EQUIPMENT_ANCHORS[slot];
-      if (visual && this.textures.exists(visual.textureKey)) {
+      const hasVisual = Boolean(
+        visual && this.textures.exists(visual.textureKey)
+      );
+      // Store the item's anchor relative to the slot attachment point.
+      // Layer position/angle are applied by syncEquipmentLayerPoses().
+      this.equipmentAnchors[slot] = hasVisual && visual ? visual : fallback;
+      if (hasVisual && visual) {
         this.textures
           .get(visual.textureKey)
           .setFilter(Phaser.Textures.FilterMode.NEAREST);
         layer.setTexture(visual.textureKey);
         layer.setOrigin(visual.originX, visual.originY);
-        layer.setAngle(visual.angle);
         layer.setFlipX(false);
         layer.setScale(visual.scaleX, visual.scaleY);
         layer.setDepth(visual.depthOffset);
-        layer.setPosition(visual.offsetX, visual.offsetY);
         layer.setVisible(true);
-        this.equipmentLayerBaseY.set(layer, visual.offsetY);
       } else {
         layer.setVisible(false);
         layer.setTexture('__DEFAULT');
         layer.setOrigin(fallback.originX, fallback.originY);
-        layer.setAngle(fallback.angle);
         layer.setFlipX(false);
         layer.setScale(fallback.scaleX, fallback.scaleY);
         layer.setDepth(fallback.depthOffset);
-        layer.setPosition(0, 0);
-        this.equipmentLayerBaseY.set(layer, 0);
       }
     }
 
     // Containers draw children in list order, not by depth, so sort once per sync.
     this.playerRig.sort('depth');
     this.drawEquipmentDebug(activeVisuals);
-    this.applyIdleBob();
+    this.syncEquipmentLayerPoses();
   }
 
   private drawEquipmentDebug(
@@ -1023,10 +1137,12 @@ export class WorldScene extends Phaser.Scene {
     if (!this.equipmentDebug) return;
     g.lineStyle(1, 0xff2bd6, 1);
     for (const slot of EQUIP_ANCHOR_SLOTS) {
-      const visual = activeVisuals[slot];
-      if (!visual) continue;
-      const x = visual.offsetX;
-      const y = visual.offsetY;
+      if (!activeVisuals[slot]) continue;
+      const layer = this.equipmentLayers[slot];
+      if (!layer || !layer.visible) continue;
+      // Layer position is the live attachment point (anchor + item offset).
+      const x = layer.x;
+      const y = layer.y;
       g.lineBetween(x - 5, y, x + 5, y);
       g.lineBetween(x, y - 5, x, y + 5);
       g.strokeCircle(x, y, 2.5);
@@ -1040,8 +1156,9 @@ export class WorldScene extends Phaser.Scene {
     y: number,
     patrolRadius: number
   ): void {
-    const mobSpec = getMobSheetSpec(def.id);
-    const mobMeta = this.mobSheetMeta.get(def.id);
+    const sheetId = def.sheetId ?? def.id;
+    const mobSpec = getMobSheetSpec(sheetId);
+    const mobMeta = this.mobSheetMeta.get(sheetId);
     const hasSheet = Boolean(mobMeta && this.textures.exists(mobMeta.textureKey));
     const texKey = hasSheet ? mobMeta!.textureKey : `mob_${def.id}`;
     if (!hasSheet && !this.textures.exists(texKey)) {
@@ -1056,6 +1173,7 @@ export class WorldScene extends Phaser.Scene {
       g.destroy();
     }
 
+    const baseScale = (mobMeta?.scale ?? 1) * (def.displayScale ?? 1);
     const sprite = this.physics.add.sprite(
       x,
       y,
@@ -1064,8 +1182,13 @@ export class WorldScene extends Phaser.Scene {
     );
     if (hasSheet && mobMeta) {
       sprite.setOrigin(mobMeta.pivot.x, mobMeta.pivot.y);
-      sprite.setScale(mobMeta.scale);
-      const idleKey = `${mobSpec?.animPrefix ?? mobMeta.animPrefix}_idle`;
+      sprite.setScale(baseScale);
+      if (def.elite) {
+        // Subtle elite tint; bottom-center pivot keeps the feet grounded.
+        sprite.setTint(0xd9f99d);
+      }
+      const animPrefix = mobSpec?.animPrefix ?? mobMeta.animPrefix;
+      const idleKey = buildAnimationKey(animPrefix, getMobAnimSet(sheetId).idle);
       if (this.anims.exists(idleKey)) {
         sprite.play(idleKey);
       }
@@ -1078,17 +1201,19 @@ export class WorldScene extends Phaser.Scene {
     const label = this.addWorldText(
       x,
       y - def.height / 2 - 22,
-      `Lv.${def.level} ${def.name}`,
+      def.elite ? `\u2605 Lv.${def.level} ${def.name}` : `Lv.${def.level} ${def.name}`,
       {
         fontSize: '11px',
-        color: '#e2e8f0',
-        backgroundColor: '#0f172aa6',
+        color: def.elite ? '#fde047' : '#e2e8f0',
+        backgroundColor: def.elite ? '#3f2d0a99' : '#0f172aa6',
         padding: { x: 4, y: 1 },
       }
     ).setOrigin(0.5);
 
     const role =
-      def.id === 'stone_boar' || Boolean(def.isBoss) ? 'telegraph' : 'rusher';
+      def.id === 'stone_boar' || Boolean(def.isBoss) || Boolean(def.isMiniboss)
+        ? 'telegraph'
+        : 'rusher';
 
     this.monsters.push({
       id,
@@ -1102,6 +1227,10 @@ export class WorldScene extends Phaser.Scene {
       spawnY: y,
       patrolRadius,
       ai: createEnemyAiRuntime(role, 1),
+      sheetId,
+      baseScale,
+      sporePuffHit: false,
+      animLockTimer: 0,
       dead: false,
       respawnTimer: 0,
     });
@@ -1134,11 +1263,20 @@ export class WorldScene extends Phaser.Scene {
       this.coyoteTimer -= dt;
     }
 
-    // Passive MP regen
+    // Passive HP/MP regen (stats.hpRegen and stats.mpRegen per second)
     this.mpRegenTimer += dt;
     if (this.mpRegenTimer >= 1.0) {
       this.mpRegenTimer = 0;
-      char.mp = Math.min(stats.maxMp, char.mp + 3);
+      const next = applyRegenTick(
+        char.hp,
+        stats.maxHp,
+        char.mp,
+        stats.maxMp,
+        stats.hpRegen ?? 0,
+        getPassiveMpRegen(stats)
+      );
+      char.hp = next.hp;
+      char.mp = next.mp;
       this.store.notify();
     }
 
@@ -1281,18 +1419,26 @@ export class WorldScene extends Phaser.Scene {
 
     // Try starting automatic basic attack
     if (!this.isClimbing && !this.currentMap.isSafeZone) {
+      const attackProfile = getWeaponAttackProfile(
+        this.getEquippedWeaponKind(),
+        'basic'
+      );
       const newDir = this.combatFsm.tryStartBasicAttack(
         this.player.x,
         this.player.y,
         this.facing,
         stats.attackRange,
         stats.attackSpeed,
-        targetables
+        targetables,
+        {
+          windupSec: attackProfile.hitMs / 1000,
+          recoverySec: attackProfile.recoveryMs / 1000,
+        }
       );
       if (newDir !== null) {
         this.facing = newDir;
         this.playerRig.setScale(this.facing < 0 ? -1 : 1, 1.0);
-        this.triggerPlayerOneShot('player_attack');
+        this.beginWeaponAttack(attackProfile);
       }
     }
 
@@ -1359,6 +1505,7 @@ export class WorldScene extends Phaser.Scene {
     );
 
     this.updatePlayerAnimation(dt, moveX, body);
+    this.syncEquipmentLayerPoses();
     this.updateNpcs(dt);
     this.updateMonsters(dt);
     this.updateGroundDrops(dt);
@@ -1525,6 +1672,48 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private performBasicAttackHit(target: LiveMonster): void {
+    const profile = getWeaponAttackProfile(
+      this.getEquippedWeaponKind(),
+      'basic'
+    );
+    this.spawnBasicHitVfx(target, profile);
+    this.damageMonster(target, 1.0, 35);
+  }
+
+  private spawnBasicHitVfx(target: LiveMonster, profile: WeaponAttackTiming): void {
+    if (profile.impact === 'projectile') {
+      this.spawnProjectileVisual(
+        this.player.x,
+        this.player.y - 18,
+        target.sprite.x,
+        target.sprite.y - 12,
+        profile.kind
+      );
+      return;
+    }
+
+    if (profile.impact === 'stab') {
+      const line = this.add
+        .rectangle(
+          this.player.x + this.facing * 22,
+          this.player.y - 14,
+          26,
+          3,
+          0xfef08a,
+          0.9
+        )
+        .setDepth(20);
+      this.tweens.add({
+        targets: line,
+        x: line.x + this.facing * 10,
+        alpha: 0,
+        duration: 110,
+        ease: 'Quad.easeOut',
+        onComplete: () => line.destroy(),
+      });
+      return;
+    }
+
     const slash = this.add.arc(
       this.player.x + this.facing * 26,
       this.player.y,
@@ -1535,8 +1724,35 @@ export class WorldScene extends Phaser.Scene {
       0xfef08a,
       0.8
     );
-    this.time.delayedCall(120, () => slash.destroy());
-    this.damageMonster(target, 1.0, 35);
+    this.time.delayedCall(120, () => {
+      if (slash.scene) slash.destroy();
+    });
+  }
+
+  private spawnProjectileVisual(
+    fromX: number,
+    fromY: number,
+    toX: number,
+    toY: number,
+    kind: WeaponAttackTiming['kind']
+  ): void {
+    const color = kind === 'staff' ? 0x7dd3fc : 0xfde68a;
+    const shot = this.add
+      .rectangle(fromX, fromY, 12, 3, color, 0.95)
+      .setDepth(20);
+    shot.setAngle(
+      Phaser.Math.RadToDeg(Math.atan2(toY - fromY, toX - fromX))
+    );
+    const dist = Phaser.Math.Distance.Between(fromX, fromY, toX, toY);
+    this.tweens.add({
+      targets: shot,
+      x: toX,
+      y: toY,
+      alpha: 0,
+      duration: Phaser.Math.Clamp(dist * 1.1, 70, 220),
+      ease: 'Linear',
+      onComplete: () => shot.destroy(),
+    });
   }
 
   public getHotbarSkills(): SkillDefinition[] {
@@ -1594,38 +1810,82 @@ export class WorldScene extends Phaser.Scene {
     return res;
   }
 
-  private executeSkillEffect(skill: SkillDefinition): void {
+  private getEquippedWeaponKind(): ReturnType<typeof resolveWeaponKind> {
     const char = this.store.getActiveCharacter();
+    return resolveWeaponKind(char.equipment.weapon?.defId);
+  }
+
+  private getAnimClipDurationMs(key: string): number {
+    const anim = this.anims.get(key);
+    if (!anim || anim.frameRate <= 0) return 0;
+    return (anim.frames.length / anim.frameRate) * 1000;
+  }
+
+  private beginWeaponAttack(profile: WeaponAttackTiming): void {
+    this.cancelWeaponAction();
+    const clipMs = this.getAnimClipDurationMs(profile.bodyAnimKey);
+    this.activeAnimTimeScale = computeAnimTimeScale(clipMs, profile.totalMs);
+    this.triggerPlayerOneShot(profile.bodyAnimKey, profile.totalMs / 1000);
+
+    const layer = this.equipmentLayers?.weapon;
+    if (!layer || !layer.scene || !layer.visible) return;
+
+    // Tween an offset object, not the layer itself, so the per-frame hand
+    // anchor still moves the weapon while it swings.
+    const offset = this.weaponSwingOffset;
+    offset.angle = profile.fromAngle;
+    offset.x = profile.fromX;
+    this.weaponSwinging = true;
+    this.syncEquipmentLayerPoses();
+    this.activeWeaponTween = this.tweens.chain({
+      targets: offset,
+      tweens: [
+        {
+          angle: profile.toAngle,
+          x: profile.toX,
+          duration: profile.hitMs,
+          ease: 'Cubic.easeOut',
+        },
+        {
+          angle: 0,
+          x: 0,
+          duration: profile.recoveryMs,
+          ease: 'Sine.easeInOut',
+        },
+      ],
+      onComplete: () => {
+        this.activeWeaponTween = undefined;
+        this.weaponSwinging = false;
+      },
+    });
+  }
+
+  private cancelWeaponAction(): void {
+    if (this.activeWeaponTween) {
+      this.activeWeaponTween.stop();
+      this.activeWeaponTween = undefined;
+    }
+    if (this.pendingSkillImpact) {
+      this.pendingSkillImpact.remove(false);
+      this.pendingSkillImpact = undefined;
+    }
+    this.weaponSwinging = false;
+    this.weaponSwingOffset.x = 0;
+    this.weaponSwingOffset.angle = 0;
+    this.activeAnimTimeScale = 1;
+    this.syncEquipmentLayerPoses();
+  }
+
+  private executeSkillEffect(skill: SkillDefinition): void {
     const dashDistancePx = (skill as { dashDistancePx?: number }).dashDistancePx;
     const isBackflip =
       skill.id === 'backflip' || (dashDistancePx ?? 0) < 0;
 
-    if (skill.type !== 'mobility') {
-      this.triggerPlayerOneShot('player_skill');
-    } else if (!isBackflip) {
-      this.triggerPlayerOneShot('player_dash');
-    }
-
-    if (skill.id === 'tutorial_world_ender') {
-      this.cameras.main.shake(320, 0.015);
-      this.spawnFloatingText(this.player.x, this.player.y - 44, 'WORLD ENDER!', '#f97316');
-      const nova = this.add.circle(this.player.x, this.player.y, 120, 0xf97316, 0.35);
-      nova.setStrokeStyle(4, 0xfef08a);
-      this.tweens.add({
-        targets: nova,
-        scale: 12,
-        alpha: 0,
-        duration: 450,
-        onComplete: () => nova.destroy(),
-      });
-      for (const m of this.monsters) {
-        if (m.dead) continue;
-        this.damageMonster(m, skill.damageMultiplier, skill.knockbackPx);
-      }
-      return;
-    }
-
     if (skill.type === 'mobility') {
+      this.cancelWeaponAction();
+      if (!isBackflip) {
+        this.triggerPlayerOneShot('player_dash');
+      }
       const body = this.player.body as Phaser.Physics.Arcade.Body;
       const facingDir: 1 | -1 = this.facing < 0 ? -1 : 1;
       this.isClimbing = false;
@@ -1670,6 +1930,73 @@ export class WorldScene extends Phaser.Scene {
       }
 
       this.spawnFloatingText(this.player.x, this.player.y - 30, skill.name, '#7dd3fc');
+      return;
+    }
+
+    // Non-mobility skills: swing now, then apply the hit on the contact frame.
+    // Cooldown/MP stay owned by CombatStateMachine; only the hit is delayed.
+    const profile = getWeaponAttackProfile(
+      this.getEquippedWeaponKind(),
+      'skill'
+    );
+    this.beginWeaponAttack(profile);
+    this.pendingSkillImpact = this.time.delayedCall(profile.hitMs, () => {
+      this.pendingSkillImpact = undefined;
+      this.applySkillImpact(skill, profile);
+    });
+  }
+
+  private applySkillImpact(
+    skill: SkillDefinition,
+    profile: WeaponAttackTiming
+  ): void {
+    if (!this.player || !this.player.scene) return;
+    const char = this.store.getActiveCharacter();
+
+    if (skill.id === 'tutorial_world_ender') {
+      this.cameras.main.shake(320, 0.015);
+      this.spawnFloatingText(this.player.x, this.player.y - 44, 'WORLD ENDER!', '#f97316');
+      const nova = this.add.circle(this.player.x, this.player.y, 120, 0xf97316, 0.35);
+      nova.setStrokeStyle(4, 0xfef08a);
+      this.tweens.add({
+        targets: nova,
+        scale: 12,
+        alpha: 0,
+        duration: 450,
+        onComplete: () => nova.destroy(),
+      });
+      for (const m of this.monsters) {
+        if (m.dead) continue;
+        this.damageMonster(m, skill.damageMultiplier, skill.knockbackPx);
+      }
+      return;
+    }
+
+    if (profile.impact === 'projectile') {
+      let targetX = this.player.x + this.facing * Math.min(skill.rangePx, 220);
+      let targetY = this.player.y - 12;
+      let bestDist = skill.rangePx;
+      for (const m of this.monsters) {
+        if (m.dead) continue;
+        const d = Phaser.Math.Distance.Between(
+          this.player.x,
+          this.player.y,
+          m.sprite.x,
+          m.sprite.y
+        );
+        if (d <= bestDist) {
+          bestDist = d;
+          targetX = m.sprite.x;
+          targetY = m.sprite.y - 12;
+        }
+      }
+      this.spawnProjectileVisual(
+        this.player.x,
+        this.player.y - 18,
+        targetX,
+        targetY,
+        profile.kind
+      );
     }
 
     if (skill.damageMultiplier > 0) {
@@ -1726,12 +2053,26 @@ export class WorldScene extends Phaser.Scene {
     const kbDir = m.sprite.x >= this.player.x ? 1 : -1;
     (m.sprite.body as Phaser.Physics.Arcade.Body).setVelocityX(kbDir * knockbackPx);
 
+    const hpOnHit = Math.max(0, stats.hpOnHit ?? 0);
+    if (hpOnHit > 0 && char.hp > 0) {
+      char.hp = Math.min(stats.maxHp, char.hp + hpOnHit);
+      this.store.notify();
+    }
+
     this.spawnFloatingText(
       m.sprite.x,
       m.sprite.y - 24,
       hit.isCrit ? `${hit.damage}!` : `${hit.damage}`,
       hit.isCrit ? '#fbbf24' : '#ffffff'
     );
+
+    if (m.hp > 0 && m.ai.state !== 'telegraph') {
+      const animSet = getMobAnimSet(m.sheetId);
+      if (animSet.hurt) {
+        this.playMobAnimation(m, animSet.hurt, true);
+        m.animLockTimer = 0.3;
+      }
+    }
 
     if (m.hp <= 0) {
       this.handleMonsterDeath(m);
@@ -1836,6 +2177,99 @@ export class WorldScene extends Phaser.Scene {
     return { minX, maxX };
   }
 
+  private playMobAnimation(
+    m: LiveMonster,
+    animName: string,
+    restart = false
+  ): void {
+    const spec = getMobSheetSpec(m.sheetId);
+    const meta = this.mobSheetMeta.get(m.sheetId);
+    const prefix = spec?.animPrefix ?? meta?.animPrefix ?? m.sheetId;
+    const key = buildAnimationKey(prefix, animName);
+    if (!this.anims.exists(key)) return;
+    m.sprite.play(key, !restart);
+  }
+
+  private getSporePuffCenter(m: LiveMonster): { x: number; y: number } {
+    return { x: m.sprite.x, y: m.sprite.y - 6 };
+  }
+
+  private spawnSporePuffTelegraph(m: LiveMonster): void {
+    if (m.telegraphCircle) {
+      m.telegraphCircle.destroy();
+      m.telegraphCircle = undefined;
+    }
+    const center = this.getSporePuffCenter(m);
+    const ring = this.add
+      .circle(center.x, center.y, SPORE_PUFF_RADIUS, 0xa3e635, 0.16)
+      .setDepth(4);
+    ring.setStrokeStyle(3, 0xbef264);
+    ring.setScale(0.86);
+    this.tweens.add({
+      targets: ring,
+      scale: 1,
+      duration: Math.round(SPORE_PUFF_WINDUP_SEC * 1000),
+      ease: 'Sine.easeOut',
+    });
+    m.telegraphCircle = ring;
+
+    // Spore dots drift inward toward the center over the windup.
+    for (let i = 0; i < 8; i++) {
+      const angle = (Math.PI * 2 * i) / 8 + 0.35;
+      const dist = SPORE_PUFF_RADIUS * (0.55 + (i % 2) * 0.3);
+      const dot = this.add
+        .circle(
+          center.x + Math.cos(angle) * dist,
+          center.y + Math.sin(angle) * dist * 0.55,
+          3,
+          0x86efac,
+          0.85
+        )
+        .setDepth(5);
+      this.tweens.add({
+        targets: dot,
+        x: center.x,
+        y: center.y,
+        alpha: 0.15,
+        duration: Math.round(SPORE_PUFF_WINDUP_SEC * 1000),
+        ease: 'Sine.easeIn',
+        onComplete: () => dot.destroy(),
+      });
+    }
+  }
+
+  private spawnSporePuffBurst(cx: number, cy: number): void {
+    const ring = this.add
+      .circle(cx, cy, SPORE_PUFF_RADIUS * 0.85, 0x86efac, 0.35)
+      .setDepth(15);
+    ring.setStrokeStyle(3, 0xd9f99d);
+    this.tweens.add({
+      targets: ring,
+      scale: 1.2,
+      alpha: 0,
+      duration: 280,
+      ease: 'Cubic.easeOut',
+      onComplete: () => ring.destroy(),
+    });
+    for (let i = 0; i < 10; i++) {
+      const angle = (Math.PI * 2 * i) / 10;
+      const dist = SPORE_PUFF_RADIUS * (0.45 + (i % 3) * 0.2);
+      const spore = this.add
+        .circle(cx, cy, 4, 0xbef264, 0.9)
+        .setDepth(15);
+      this.tweens.add({
+        targets: spore,
+        x: cx + Math.cos(angle) * dist,
+        y: cy + Math.sin(angle) * dist * 0.55,
+        scale: 1.4,
+        alpha: 0,
+        duration: 320,
+        ease: 'Cubic.easeOut',
+        onComplete: () => spore.destroy(),
+      });
+    }
+  }
+
   private updateMonsters(dt: number): void {
     const char = this.store.getActiveCharacter();
     const stats = computeCharacterStats(char);
@@ -1849,9 +2283,12 @@ export class WorldScene extends Phaser.Scene {
           m.hp = m.def.maxHp;
           m.ai = createEnemyAiRuntime(m.ai.role, 1);
           m.sprite.setPosition(m.spawnX, m.spawnY);
-          m.sprite.setScale(1, 1);
+          m.sprite.setScale(m.baseScale, m.baseScale);
           m.sprite.setFlipX(false);
           m.sprite.setVisible(true);
+          m.animLockTimer = 0;
+          m.sporePuffHit = false;
+          this.playMobAnimation(m, getMobAnimSet(m.sheetId).idle, true);
           (m.sprite.body as Phaser.Physics.Arcade.Body).enable = true;
           m.hpBarBg.setVisible(true);
           m.hpBarFill.setVisible(true);
@@ -1865,6 +2302,10 @@ export class WorldScene extends Phaser.Scene {
 
       const mBody = m.sprite.body as Phaser.Physics.Arcade.Body;
       const isGroundSlamBoss = m.def.id === 'moss_golem';
+      const isSporeElite = m.def.id === 'spore_mushroom_elite';
+      if (m.animLockTimer > 0) {
+        m.animLockTimer = Math.max(0, m.animLockTimer - dt);
+      }
       const step = stepEnemyAi(m.ai, {
         dt,
         enemyX: m.sprite.x,
@@ -1883,17 +2324,33 @@ export class WorldScene extends Phaser.Scene {
               telegraphDurationSec: 1.1,
               telegraphCooldownSec: 3.6,
             }
-          : undefined,
+          : isSporeElite
+            ? {
+                telegraphRangePx: SPORE_PUFF_TRIGGER_RANGE_PX,
+                telegraphDurationSec: SPORE_PUFF_WINDUP_SEC,
+                telegraphCooldownSec: SPORE_PUFF_COOLDOWN_SEC,
+              }
+            : undefined,
       });
 
-      mBody.setVelocityX(step.vx);
+      // Recovery / action clips keep the mob rooted until the pose finishes.
+      const actionLocked = m.animLockTimer > 0;
+      mBody.setVelocityX(actionLocked ? 0 : step.vx);
       m.sprite.setFlipX(step.facing < 0);
 
       // Subtle squash cue during turnaround pause
       if (step.state === 'turnaround') {
-        m.sprite.setScale(0.92, 1.06);
+        m.sprite.setScale(m.baseScale * 0.92, m.baseScale * 1.06);
       } else {
-        m.sprite.setScale(1, 1);
+        m.sprite.setScale(m.baseScale, m.baseScale);
+      }
+
+      // Locomotion loop: Hop/Waddle/Slither while moving, Idle while still.
+      // Attack/hurt/puff clips own the sprite while locked or winding up.
+      if (step.state !== 'telegraph' && !actionLocked) {
+        const animSet = getMobAnimSet(m.sheetId);
+        const moving = Math.abs(step.vx) > 5;
+        this.playMobAnimation(m, moving ? animSet.move : animSet.idle);
       }
 
       if (step.triggerTelegraphStart) {
@@ -1905,7 +2362,22 @@ export class WorldScene extends Phaser.Scene {
           m.telegraphZone.destroy();
           m.telegraphZone = undefined;
         }
-        if (isGroundSlamBoss) {
+        // New cast: clear the single-hit guard.
+        m.sporePuffHit = false;
+        const animSet = getMobAnimSet(m.sheetId);
+        if (isSporeElite) {
+          // Elite Spore Mushroom: Spore Puff frames 25-27 windup while rooted.
+          if (animSet.special) {
+            this.playMobAnimation(m, animSet.special, true);
+          }
+          this.spawnSporePuffTelegraph(m);
+          this.spawnFloatingText(
+            m.sprite.x,
+            m.sprite.y - m.def.height * 0.5 - 34,
+            'SPORE PUFF — MOVE!',
+            '#bef264'
+          );
+        } else if (isGroundSlamBoss) {
           const groundY = m.sprite.y + m.def.height * 0.5;
           m.telegraphZone = this.add.rectangle(
             m.sprite.x,
@@ -1923,6 +2395,9 @@ export class WorldScene extends Phaser.Scene {
             '#fbbf24'
           );
         } else {
+          if (animSet.attack) {
+            this.playMobAnimation(m, animSet.attack, true);
+          }
           m.telegraphCircle = this.add.circle(m.sprite.x, m.sprite.y + 6, 80, 0xef4444, 0.22);
           m.telegraphCircle.setStrokeStyle(2, 0xf87171);
         }
@@ -1938,7 +2413,39 @@ export class WorldScene extends Phaser.Scene {
           m.telegraphZone = undefined;
         }
 
-        if (isGroundSlamBoss) {
+        if (isSporeElite) {
+          const center = this.getSporePuffCenter(m);
+          this.spawnSporePuffBurst(center.x, center.y);
+          this.cameras.main.shake(120, 0.004);
+          if (!m.sporePuffHit) {
+            m.sporePuffHit = true;
+            const dist = Phaser.Math.Distance.Between(
+              center.x,
+              center.y,
+              this.player.x,
+              this.player.y - 6
+            );
+            if (dist <= SPORE_PUFF_RADIUS) {
+              if (this.invulnTimer <= 0) {
+                this.applyPlayerDamage(
+                  Math.round(m.def.attack * SPORE_PUFF_ATK_MULT),
+                  stats.defense,
+                  stats.maxHp,
+                  stats.evasion
+                );
+              } else {
+                this.spawnFloatingText(
+                  this.player.x,
+                  this.player.y - 36,
+                  'DODGED!',
+                  '#86efac'
+                );
+              }
+            }
+          }
+          // Recovery: keep rooted while frames 28-30 finish.
+          m.animLockTimer = SPORE_PUFF_RECOVERY_SEC;
+        } else if (isGroundSlamBoss) {
           const groundY = m.sprite.y + m.def.height * 0.5;
           const pBody = this.player.body as Phaser.Physics.Arcade.Body;
           const shockwave = this.add.rectangle(
@@ -1967,7 +2474,12 @@ export class WorldScene extends Phaser.Scene {
             28
           );
           if (slamHit && this.invulnTimer <= 0) {
-            this.applyPlayerDamage(Math.round(m.def.attack * 1.6), stats.defense, stats.maxHp);
+            this.applyPlayerDamage(
+              Math.round(m.def.attack * 1.6),
+              stats.defense,
+              stats.maxHp,
+              stats.evasion
+            );
           } else if (Math.abs(this.player.x - m.sprite.x) <= 150) {
             this.spawnFloatingText(this.player.x, this.player.y - 36, 'DODGED!', '#86efac');
           }
@@ -1979,13 +2491,32 @@ export class WorldScene extends Phaser.Scene {
             this.player.y
           );
           if (distToPlayer < 85 && this.invulnTimer <= 0) {
-            this.applyPlayerDamage(Math.round(m.def.attack * 1.4), stats.defense, stats.maxHp);
+            this.applyPlayerDamage(
+              Math.round(m.def.attack * 1.4),
+              stats.defense,
+              stats.maxHp,
+              stats.evasion
+            );
           }
         }
       }
 
-      if (step.triggerMeleeHit && this.invulnTimer <= 0) {
-        this.applyPlayerDamage(m.def.attack, stats.defense, stats.maxHp);
+      if (step.triggerMeleeHit) {
+        if (m.ai.role === 'rusher') {
+          const animSet = getMobAnimSet(m.sheetId);
+          if (animSet.attack) {
+            this.playMobAnimation(m, animSet.attack, true);
+            m.animLockTimer = 0.3;
+          }
+        }
+        if (this.invulnTimer <= 0) {
+          this.applyPlayerDamage(
+            m.def.attack,
+            stats.defense,
+            stats.maxHp,
+            stats.evasion
+          );
+        }
       }
     }
 
@@ -2031,8 +2562,18 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
-  private applyPlayerDamage(rawAtk: number, defense: number, maxHp: number): void {
+  private applyPlayerDamage(
+    rawAtk: number,
+    defense: number,
+    maxHp: number,
+    evasion: number = 0
+  ): void {
     const char = this.store.getActiveCharacter();
+    if (rollEvasion(evasion)) {
+      this.invulnTimer = 0.6;
+      this.spawnFloatingText(this.player.x, this.player.y - 30, 'EVADED!', '#86efac');
+      return;
+    }
     const hit = calculateDamage(rawAtk, 1.0, defense, 0, 1.5, 0.99);
     char.hp = Math.max(0, char.hp - hit.damage);
     this.invulnTimer = 0.6;

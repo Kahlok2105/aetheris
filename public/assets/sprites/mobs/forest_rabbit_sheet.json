@@ -1,0 +1,433 @@
+{
+  "name": "Forest Rabbit",
+  "image": "forest_rabbit_sheet.png",
+  "frameWidth": 32,
+  "frameHeight": 32,
+  "sheetWidth": 206,
+  "sheetHeight": 240,
+  "pivot": {
+    "x": 0.5,
+    "y": 1
+  },
+  "scale": 1,
+  "animations": {
+    "Idle": {
+      "fps": 4,
+      "loopMode": "loop",
+      "frames": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "Hop": {
+      "fps": 7,
+      "loopMode": "loop",
+      "frames": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ]
+    },
+    "Jump": {
+      "fps": 8,
+      "loopMode": "once",
+      "frames": [
+        12,
+        13,
+        14,
+        15,
+        16
+      ]
+    },
+    "Headbutt": {
+      "fps": 9,
+      "loopMode": "once",
+      "frames": [
+        17,
+        18,
+        19,
+        20
+      ]
+    },
+    "Dash": {
+      "fps": 12,
+      "loopMode": "once",
+      "frames": [
+        21,
+        22,
+        23,
+        24
+      ]
+    },
+    "Focus": {
+      "fps": 6,
+      "loopMode": "once",
+      "frames": [
+        25,
+        26,
+        27,
+        28,
+        29,
+        30
+      ]
+    },
+    "Hurt": {
+      "fps": 8,
+      "loopMode": "once",
+      "frames": [
+        31,
+        32,
+        33
+      ]
+    }
+  },
+  "frames": [
+    {
+      "index": 0,
+      "animation": "Idle",
+      "frame": 0,
+      "x": 2,
+      "y": 2,
+      "w": 32,
+      "h": 32,
+      "durationMs": 450
+    },
+    {
+      "index": 1,
+      "animation": "Idle",
+      "frame": 1,
+      "x": 36,
+      "y": 2,
+      "w": 32,
+      "h": 32,
+      "durationMs": 250
+    },
+    {
+      "index": 2,
+      "animation": "Idle",
+      "frame": 2,
+      "x": 70,
+      "y": 2,
+      "w": 32,
+      "h": 32,
+      "durationMs": 350
+    },
+    {
+      "index": 3,
+      "animation": "Idle",
+      "frame": 3,
+      "x": 104,
+      "y": 2,
+      "w": 32,
+      "h": 32,
+      "durationMs": 375
+    },
+    {
+      "index": 4,
+      "animation": "Idle",
+      "frame": 4,
+      "x": 138,
+      "y": 2,
+      "w": 32,
+      "h": 32,
+      "durationMs": 275
+    },
+    {
+      "index": 5,
+      "animation": "Idle",
+      "frame": 5,
+      "x": 172,
+      "y": 2,
+      "w": 32,
+      "h": 32,
+      "durationMs": 375
+    },
+    {
+      "index": 6,
+      "animation": "Hop",
+      "frame": 0,
+      "x": 2,
+      "y": 36,
+      "w": 32,
+      "h": 32,
+      "durationMs": 157
+    },
+    {
+      "index": 7,
+      "animation": "Hop",
+      "frame": 1,
+      "x": 36,
+      "y": 36,
+      "w": 32,
+      "h": 32,
+      "durationMs": 136
+    },
+    {
+      "index": 8,
+      "animation": "Hop",
+      "frame": 2,
+      "x": 70,
+      "y": 36,
+      "w": 32,
+      "h": 32,
+      "durationMs": 164
+    },
+    {
+      "index": 9,
+      "animation": "Hop",
+      "frame": 3,
+      "x": 104,
+      "y": 36,
+      "w": 32,
+      "h": 32,
+      "durationMs": 136
+    },
+    {
+      "index": 10,
+      "animation": "Hop",
+      "frame": 4,
+      "x": 138,
+      "y": 36,
+      "w": 32,
+      "h": 32,
+      "durationMs": 143
+    },
+    {
+      "index": 11,
+      "animation": "Hop",
+      "frame": 5,
+      "x": 172,
+      "y": 36,
+      "w": 32,
+      "h": 32,
+      "durationMs": 164
+    },
+    {
+      "index": 12,
+      "animation": "Jump",
+      "frame": 0,
+      "x": 2,
+      "y": 70,
+      "w": 32,
+      "h": 32,
+      "durationMs": 113
+    },
+    {
+      "index": 13,
+      "animation": "Jump",
+      "frame": 1,
+      "x": 36,
+      "y": 70,
+      "w": 32,
+      "h": 32,
+      "durationMs": 125
+    },
+    {
+      "index": 14,
+      "animation": "Jump",
+      "frame": 2,
+      "x": 70,
+      "y": 70,
+      "w": 32,
+      "h": 32,
+      "durationMs": 163
+    },
+    {
+      "index": 15,
+      "animation": "Jump",
+      "frame": 3,
+      "x": 104,
+      "y": 70,
+      "w": 32,
+      "h": 32,
+      "durationMs": 125
+    },
+    {
+      "index": 16,
+      "animation": "Jump",
+      "frame": 4,
+      "x": 138,
+      "y": 70,
+      "w": 32,
+      "h": 32,
+      "durationMs": 119
+    },
+    {
+      "index": 17,
+      "animation": "Headbutt",
+      "frame": 0,
+      "x": 2,
+      "y": 104,
+      "w": 32,
+      "h": 32,
+      "durationMs": 111
+    },
+    {
+      "index": 18,
+      "animation": "Headbutt",
+      "frame": 1,
+      "x": 36,
+      "y": 104,
+      "w": 32,
+      "h": 32,
+      "durationMs": 139
+    },
+    {
+      "index": 19,
+      "animation": "Headbutt",
+      "frame": 2,
+      "x": 70,
+      "y": 104,
+      "w": 32,
+      "h": 32,
+      "durationMs": 106
+    },
+    {
+      "index": 20,
+      "animation": "Headbutt",
+      "frame": 3,
+      "x": 104,
+      "y": 104,
+      "w": 32,
+      "h": 32,
+      "durationMs": 111
+    },
+    {
+      "index": 21,
+      "animation": "Dash",
+      "frame": 0,
+      "x": 2,
+      "y": 138,
+      "w": 32,
+      "h": 32,
+      "durationMs": 71
+    },
+    {
+      "index": 22,
+      "animation": "Dash",
+      "frame": 1,
+      "x": 36,
+      "y": 138,
+      "w": 32,
+      "h": 32,
+      "durationMs": 92
+    },
+    {
+      "index": 23,
+      "animation": "Dash",
+      "frame": 2,
+      "x": 70,
+      "y": 138,
+      "w": 32,
+      "h": 32,
+      "durationMs": 75
+    },
+    {
+      "index": 24,
+      "animation": "Dash",
+      "frame": 3,
+      "x": 104,
+      "y": 138,
+      "w": 32,
+      "h": 32,
+      "durationMs": 83
+    },
+    {
+      "index": 25,
+      "animation": "Focus",
+      "frame": 0,
+      "x": 2,
+      "y": 172,
+      "w": 32,
+      "h": 32,
+      "durationMs": 167
+    },
+    {
+      "index": 26,
+      "animation": "Focus",
+      "frame": 1,
+      "x": 36,
+      "y": 172,
+      "w": 32,
+      "h": 32,
+      "durationMs": 183
+    },
+    {
+      "index": 27,
+      "animation": "Focus",
+      "frame": 2,
+      "x": 70,
+      "y": 172,
+      "w": 32,
+      "h": 32,
+      "durationMs": 167
+    },
+    {
+      "index": 28,
+      "animation": "Focus",
+      "frame": 3,
+      "x": 104,
+      "y": 172,
+      "w": 32,
+      "h": 32,
+      "durationMs": 208
+    },
+    {
+      "index": 29,
+      "animation": "Focus",
+      "frame": 4,
+      "x": 138,
+      "y": 172,
+      "w": 32,
+      "h": 32,
+      "durationMs": 167
+    },
+    {
+      "index": 30,
+      "animation": "Focus",
+      "frame": 5,
+      "x": 172,
+      "y": 172,
+      "w": 32,
+      "h": 32,
+      "durationMs": 167
+    },
+    {
+      "index": 31,
+      "animation": "Hurt",
+      "frame": 0,
+      "x": 2,
+      "y": 206,
+      "w": 32,
+      "h": 32,
+      "durationMs": 113
+    },
+    {
+      "index": 32,
+      "animation": "Hurt",
+      "frame": 1,
+      "x": 36,
+      "y": 206,
+      "w": 32,
+      "h": 32,
+      "durationMs": 125
+    },
+    {
+      "index": 33,
+      "animation": "Hurt",
+      "frame": 2,
+      "x": 70,
+      "y": 206,
+      "w": 32,
+      "h": 32,
+      "durationMs": 125
+    }
+  ]
+}

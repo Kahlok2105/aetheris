@@ -2,12 +2,22 @@ import { describe, expect, it } from 'vitest';
 import {
   buildAnimationKey,
   getAnimationConfigs,
+  getMobAnimSet,
+  getMobSheetSpec,
   getNpcSheetSpec,
   getSpriteSheetPaths,
+  MOB_ANIM_SETS,
+  MOB_SHEET_SPECS,
   NPC_SHEET_SPECS,
   parseGenericSheetJson,
   PLAYER_SHEET_SPEC,
+  resolveFrameAnchorLocal,
 } from '../animations/genericSheet';
+import {
+  DEFAULT_ATTACH_POINTS,
+  DEFAULT_EQUIPMENT_ANCHORS,
+  SLOT_ATTACH_KEY,
+} from '../equipmentVisuals';
 import {
   computeRoamBounds,
   createNpcRoamState,
@@ -17,6 +27,12 @@ import {
   canOverrideOneShot,
   resolvePlayerAnimState,
 } from '../animations/playerAnimState';
+import {
+  computeAnimTimeScale,
+  getWeaponAttackProfile,
+  resolveWeaponKind,
+  WEAPON_SWING_PROFILES,
+} from '../animations/weaponSwing';
 
 describe('genericSheet manifest & subfolder path helpers', () => {
   it('resolves category subfolder paths for player, npc, and mobs', () => {
@@ -105,6 +121,90 @@ describe('genericSheet manifest & subfolder path helpers', () => {
   });
 });
 
+describe('sheet frame anchors & equipment attachment', () => {
+  it('parses optional per-frame anchors and ignores malformed ones', () => {
+    const raw = {
+      name: 'with_anchors',
+      image: 'with_anchors.png',
+      frameWidth: 64,
+      frameHeight: 64,
+      pivot: { x: 0.5, y: 1 },
+      animations: { Idle: { fps: 6, loopMode: 'loop', frames: [0] } },
+      frames: [
+        {
+          index: 0,
+          x: 0,
+          y: 0,
+          w: 64,
+          h: 64,
+          anchors: {
+            head: { x: 32.2, y: 16 },
+            handRight: { x: 43, y: 45 },
+            broken: { x: 'nope', y: 1 },
+          },
+        },
+        { index: 1, x: 64, y: 0, w: 64, h: 64 },
+      ],
+    };
+
+    const parsed = parseGenericSheetJson(raw);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.frames[0].anchors).toEqual({
+      head: { x: 32.2, y: 16 },
+      handRight: { x: 43, y: 45 },
+    });
+    expect(parsed!.frames[1].anchors).toBeUndefined();
+  });
+
+  it('converts frame-local anchors into rig-local points relative to the feet', () => {
+    const sheet = {
+      pivot: { x: 0.5, y: 1 },
+      frameWidth: 64,
+      frameHeight: 64,
+      scale: 1,
+    };
+    // Frame 0 head anchor maps to the previous fixed hat position (0, -45).
+    const frame0Head = resolveFrameAnchorLocal(
+      { x: 32.2, y: 16 },
+      sheet,
+      0,
+      3
+    );
+    expect(frame0Head.x).toBeCloseTo(0.2, 5);
+    expect(frame0Head.y).toBe(-45);
+    const walkHead = resolveFrameAnchorLocal(
+      { x: 32.1, y: 14 },
+      sheet,
+      0,
+      3
+    );
+    expect(walkHead.x).toBeCloseTo(0.1, 5);
+    expect(walkHead.y).toBe(-47);
+    const hand = resolveFrameAnchorLocal(
+      { x: 43, y: 45 },
+      sheet,
+      0,
+      3
+    );
+    expect(hand.x).toBe(11);
+    expect(hand.y).toBe(-16);
+  });
+
+  it('maps slots to attachment points and keeps zero item offsets as defaults', () => {
+    expect(SLOT_ATTACH_KEY).toEqual({
+      hat: 'head',
+      weapon: 'handRight',
+      gloves: 'handLeft',
+      offhand: 'handLeft',
+    });
+    expect(DEFAULT_EQUIPMENT_ANCHORS.hat.offsetX).toBe(0);
+    expect(DEFAULT_EQUIPMENT_ANCHORS.hat.offsetY).toBe(0);
+    expect(DEFAULT_EQUIPMENT_ANCHORS.weapon.offsetX).toBe(0);
+    expect(DEFAULT_EQUIPMENT_ANCHORS.weapon.offsetY).toBe(0);
+    expect(DEFAULT_ATTACH_POINTS.handRight).toEqual({ x: 11, y: -16 });
+  });
+});
+
 describe('playerAnimState priority state machine', () => {
   it('enforces strict priority: hurt > one-shots > jump/climb > walk > idle', () => {
     expect(
@@ -171,6 +271,78 @@ describe('playerAnimState priority state machine', () => {
   it('allows hurt to override skill/attack/dash one-shots', () => {
     expect(canOverrideOneShot('player_skill', 'player_hurt')).toBe(true);
     expect(canOverrideOneShot('player_hurt', 'player_attack')).toBe(false);
+  });
+});
+
+describe('weapon swing profiles & timing helpers', () => {
+  it('derives basic and skill timings from the profile with matching body clip keys', () => {
+    const basic = getWeaponAttackProfile('sword', 'basic');
+    const def = WEAPON_SWING_PROFILES.sword;
+    expect(basic.bodyAnimKey).toBe('player_attack');
+    expect(basic.hitMs).toBe(def.hitMs);
+    expect(basic.recoveryMs).toBe(def.recoveryMs);
+    expect(basic.totalMs).toBe(def.hitMs + def.recoveryMs);
+
+    const skill = getWeaponAttackProfile('sword', 'skill');
+    expect(skill.bodyAnimKey).toBe('player_skill');
+    expect(skill.hitMs).toBe(def.skill.hitMs);
+    expect(skill.totalMs).toBe(def.skill.hitMs + def.skill.recoveryMs);
+    expect(skill.totalMs).toBeGreaterThan(basic.totalMs);
+  });
+
+  it('maps equipped weapons to swing kinds with a sword fallback', () => {
+    expect(resolveWeaponKind('wpn_rusty_sword')).toBe('sword');
+    expect(resolveWeaponKind('wpn_oak_longbow')).toBe('bow');
+    expect(resolveWeaponKind('wpn_gale_recurve')).toBe('bow');
+    expect(resolveWeaponKind('wpn_ash_staff')).toBe('staff');
+    expect(resolveWeaponKind('wpn_moss_greatsword')).toBe('greatsword');
+    expect(resolveWeaponKind('wpn_steel_rapier')).toBe('sword');
+    expect(resolveWeaponKind('wpn_timber_broadaxe')).toBe('greataxe');
+    expect(resolveWeaponKind('wpn_butchers_axe')).toBe('axe');
+    expect(resolveWeaponKind('wpn_dew_dirk')).toBe('dagger');
+    expect(resolveWeaponKind('wpn_emerald_hands')).toBe('staff');
+    expect(resolveWeaponKind('wpn_wooden_spear')).toBe('spear');
+    expect(resolveWeaponKind('wpn_iron_spear')).toBe('spear');
+    expect(resolveWeaponKind(undefined)).toBe('sword');
+    expect(resolveWeaponKind('unknown_item')).toBe('sword');
+  });
+
+  it('gives heavy two-handed kinds slower swings and the spear a forward thrust', () => {
+    const kinds = Object.keys(WEAPON_SWING_PROFILES);
+    expect(kinds).toHaveLength(8);
+
+    const sword = getWeaponAttackProfile('sword', 'basic');
+    const greatsword = getWeaponAttackProfile('greatsword', 'basic');
+    expect(greatsword.totalMs).toBeGreaterThan(sword.totalMs);
+    expect(greatsword.hitMs).toBeGreaterThan(sword.hitMs);
+    expect(greatsword.recoveryMs).toBeGreaterThan(sword.recoveryMs);
+    expect(
+      getWeaponAttackProfile('greatsword', 'skill').totalMs
+    ).toBeGreaterThan(getWeaponAttackProfile('sword', 'skill').totalMs);
+
+    const axe = getWeaponAttackProfile('axe', 'basic');
+    const greataxe = getWeaponAttackProfile('greataxe', 'basic');
+    expect(greataxe.totalMs).toBeGreaterThan(axe.totalMs);
+    expect(greataxe.hitMs).toBeGreaterThan(axe.hitMs);
+    expect(greataxe.recoveryMs).toBeGreaterThan(axe.recoveryMs);
+    expect(
+      getWeaponAttackProfile('greataxe', 'skill').totalMs
+    ).toBeGreaterThan(getWeaponAttackProfile('axe', 'skill').totalMs);
+
+    const spear = getWeaponAttackProfile('spear', 'basic');
+    expect(spear.impact).toBe('stab');
+    expect(spear.toX).toBeGreaterThan(spear.fromX);
+  });
+
+  it('scales body animation playback to the swing duration within safe bounds', () => {
+    // 667ms attack clip against a 220ms sword swing plays about 3x faster.
+    expect(computeAnimTimeScale(666.7, 220)).toBeCloseTo(3, 1);
+    // Very fast swings stay readable at the cap.
+    expect(computeAnimTimeScale(1200, 100)).toBe(3);
+    // Very slow targets do not slow the clip below the floor.
+    expect(computeAnimTimeScale(200, 2000)).toBe(0.5);
+    expect(computeAnimTimeScale(0, 220)).toBe(1);
+    expect(computeAnimTimeScale(667, 0)).toBe(1);
   });
 });
 
@@ -318,5 +490,47 @@ describe('npcRoam bounded patrol & interaction awareness', () => {
     });
     expect(faceRight.isPausedForInteraction).toBe(true);
     expect(faceRight.flipX).toBe(true);
+  });
+});
+
+describe('mob sheet specs and wired animation sets', () => {
+  it('registers forest rabbit, spore mushroom, moss slime, and moss slime king sheets', () => {
+    expect(MOB_SHEET_SPECS.map((s) => s.id)).toEqual([
+      'forest_rabbit',
+      'spore_mushroom',
+      'moss_slime',
+      'moss_slime_king',
+    ]);
+    expect(getMobSheetSpec('forest_rabbit')).toBeDefined();
+    expect(getSpriteSheetPaths('mobs', 'forest_rabbit_sheet')).toEqual({
+      pngPath: 'assets/sprites/mobs/forest_rabbit_sheet.png',
+      jsonPath: 'assets/sprites/mobs/forest_rabbit_sheet.json',
+    });
+    expect(getSpriteSheetPaths('mobs', 'spore_mushroom_sheet')).toEqual({
+      pngPath: 'assets/sprites/mobs/spore_mushroom_sheet.png',
+      jsonPath: 'assets/sprites/mobs/spore_mushroom_sheet.json',
+    });
+  });
+
+  it('wires the requested mob animations and keeps Spore Puff on the spore sheet for the elite', () => {
+    expect(getMobAnimSet('forest_rabbit')).toEqual({
+      idle: 'Idle',
+      move: 'Hop',
+      attack: 'Headbutt',
+      hurt: 'Hurt',
+    });
+    expect(getMobAnimSet('spore_mushroom')).toEqual({
+      idle: 'Idle',
+      move: 'Waddle',
+      attack: 'Headbonk',
+      hurt: 'Hurt',
+      special: 'Spore Puff',
+    });
+    expect(getMobAnimSet('moss_slime').move).toBe('Hop');
+    expect(getMobAnimSet('moss_slime_king').move).toBe('Slither');
+    expect(MOB_ANIM_SETS.spore_mushroom.special).toBe('Spore Puff');
+    expect(buildAnimationKey('spore_mushroom', 'Spore Puff')).toBe(
+      'spore_mushroom_spore puff'
+    );
   });
 });

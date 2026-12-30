@@ -220,7 +220,13 @@ export function computeCharacterStats(char: CharacterState): CombatStats {
     applyStatBonuses(stats, cls.bonuses);
   }
 
+  const weaponDef = char.equipment.weapon
+    ? ITEM_DEFINITIONS[char.equipment.weapon.defId]
+    : undefined;
+  const weaponIsTwoHanded = weaponDef?.twoHanded === true;
+
   for (const slot of Object.keys(char.equipment) as EquipSlot[]) {
+    if (slot === 'offhand' && weaponIsTwoHanded) continue;
     const item = char.equipment[slot];
     if (!item) continue;
     const def = ITEM_DEFINITIONS[item.defId];
@@ -253,11 +259,17 @@ export function computeCharacterStats(char: CharacterState): CombatStats {
     STAT_HARD_CAPS.knockbackResistMax,
     Math.max(0, stats.knockbackResist ?? 0)
   );
+  stats.hpRegen = Math.max(0, stats.hpRegen ?? 0);
+  stats.mpRegen = Math.max(0, stats.mpRegen ?? 0);
+  stats.hpOnHit = Math.max(0, stats.hpOnHit ?? 0);
 
   return stats;
 }
 
-function applyStatBonuses(target: CombatStats, bonuses: Partial<CombatStats>): void {
+export function applyStatBonuses(
+  target: CombatStats,
+  bonuses: Partial<CombatStats>
+): void {
   if (bonuses.maxHp) target.maxHp += bonuses.maxHp;
   if (bonuses.maxMp) target.maxMp += bonuses.maxMp;
   if (bonuses.attack) target.attack += bonuses.attack;
@@ -270,6 +282,58 @@ function applyStatBonuses(target: CombatStats, bonuses: Partial<CombatStats>): v
   if (bonuses.evasion) target.evasion += bonuses.evasion;
   if (bonuses.cooldownReduction) target.cooldownReduction += bonuses.cooldownReduction;
   if (bonuses.attackRange) target.attackRange += bonuses.attackRange;
+  if (bonuses.hpRegen) target.hpRegen = (target.hpRegen ?? 0) + bonuses.hpRegen;
+  if (bonuses.mpRegen) target.mpRegen = (target.mpRegen ?? 0) + bonuses.mpRegen;
+  if (bonuses.hpOnHit) target.hpOnHit = (target.hpOnHit ?? 0) + bonuses.hpOnHit;
+  if (bonuses.knockbackResist) {
+    target.knockbackResist = (target.knockbackResist ?? 0) + bonuses.knockbackResist;
+  }
+}
+
+/** Base passive MP regeneration floor when the stat is missing or zero. */
+export const BASE_MP_REGEN_PER_SEC = 3;
+
+/** Passive MP regen per second; falls back to the base rate when mpRegen is 0. */
+export function getPassiveMpRegen(stats: { mpRegen?: number }): number {
+  const rate = stats.mpRegen;
+  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0
+    ? rate
+    : BASE_MP_REGEN_PER_SEC;
+}
+
+/**
+ * Rolls player evasion. The chance uses the same hard cap as computeCharacterStats
+ * (STAT_HARD_CAPS.evasionMax = 0.45), clamped to [0, cap].
+ */
+export function rollEvasion(
+  evasion: number,
+  rngRoll: number = Math.random()
+): boolean {
+  const chance = Math.min(
+    STAT_HARD_CAPS.evasionMax,
+    Math.max(0, Number.isFinite(evasion) ? evasion : 0)
+  );
+  return rngRoll < chance;
+}
+
+export interface RegenTickResult {
+  hp: number;
+  mp: number;
+}
+
+/** Applies one regen tick, clamping to max pools and ignoring negative rates. */
+export function applyRegenTick(
+  hp: number,
+  maxHp: number,
+  mp: number,
+  maxMp: number,
+  hpRegenPerSec: number,
+  mpRegenPerSec: number
+): RegenTickResult {
+  return {
+    hp: Math.min(maxHp, hp + Math.max(0, hpRegenPerSec)),
+    mp: Math.min(maxMp, mp + Math.max(0, mpRegenPerSec)),
+  };
 }
 
 export interface DamageResult {

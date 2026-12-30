@@ -618,7 +618,7 @@ describe('M1 HUD & Modal Integration', () => {
     const char = store.getActiveCharacter();
     char.level = 10;
     acceptQuest(char, 'q5_job_advance');
-    recordMonsterKill(char, 'slime_king');
+    recordMonsterKill(char, 'moss_slime_king');
 
     const { bridge, spies } = createMockBridge({ character: char });
     const snapshot = bridge.getSnapshot();

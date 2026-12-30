@@ -1,4 +1,5 @@
 import { CLASS_TREE, getClassPath } from '../data/classes';
+import { ITEM_DEFINITIONS } from '../data/items';
 import { getSkillById } from '../data/skills';
 import {
   ALL_EQUIP_SLOTS,
@@ -132,6 +133,14 @@ export function deserializeAccount(raw: string): AccountState | null {
       }
       ch.equipment = normalized;
       if (!Array.isArray(ch.bag)) ch.bag = [];
+
+      // Legacy saves may hold an offhand with a two-handed weapon; move it to the bag.
+      const weaponInst = normalized.weapon;
+      const weaponDef = weaponInst ? ITEM_DEFINITIONS[weaponInst.defId] : undefined;
+      if (weaponDef?.twoHanded === true && normalized.offhand) {
+        ch.bag.push(normalized.offhand);
+        delete normalized.offhand;
+      }
 
       const normalizedSkills: Record<string, number> = {};
       if (ch.skillRanks && typeof ch.skillRanks === 'object') {

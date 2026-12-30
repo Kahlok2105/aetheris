@@ -8,7 +8,7 @@ import { resetFromTutorial } from '../systems/progression';
 
 describe('Loot rolling', () => {
   it('rolls all entries with a low RNG, including materials and equipment', () => {
-    const drops = rollDropTable(MONSTER_DEFINITIONS.meadow_slime.dropTable, () => 0);
+    const drops = rollDropTable(MONSTER_DEFINITIONS.moss_slime.dropTable, () => 0);
     expect(drops).toEqual([
       'mat_slime_gel',
       'eq_sweaty_headband',
@@ -21,7 +21,7 @@ describe('Loot rolling', () => {
   });
 
   it('returns nothing when the RNG is above every chance', () => {
-    expect(rollDropTable(MONSTER_DEFINITIONS.meadow_slime.dropTable, () => 0.99)).toEqual([]);
+    expect(rollDropTable(MONSTER_DEFINITIONS.moss_slime.dropTable, () => 0.99)).toEqual([]);
   });
 
   it('rolls independent mixed results deterministically', () => {

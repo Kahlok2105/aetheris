@@ -97,10 +97,22 @@ export interface CombatStats {
   attackRange: number; // pixels
   hpRegen?: number; // per second
   mpRegen?: number; // per second
+  hpOnHit?: number; // flat HP restored per landed hit
   knockbackResist?: number; // 0..0.40
 }
 
 export type ConsumableSubtype = 'potion' | 'scroll';
+
+/** Visual swing family for weapons; drives attack motion timing and VFX. */
+export type WeaponKind =
+  | 'sword'
+  | 'greatsword'
+  | 'axe'
+  | 'greataxe'
+  | 'dagger'
+  | 'spear'
+  | 'bow'
+  | 'staff';
 
 export interface ItemDefinition {
   id: string;
@@ -109,6 +121,9 @@ export interface ItemDefinition {
   rarity: ItemRarity;
   slot?: EquipSlot;
   visualKey?: string;
+  weaponKind?: WeaponKind;
+  /** Two-handed weapons block the offhand slot while equipped. */
+  twoHanded?: boolean;
   requiredClass?: ClassNodeId[];
   requiredLevel?: number;
   tradable: boolean;

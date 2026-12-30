@@ -1,0 +1,438 @@
+{
+  "name": "Moss Slime King",
+  "image": "moss_slime_king_sheet.png",
+  "frameWidth": 64,
+  "frameHeight": 48,
+  "sheetWidth": 464,
+  "sheetHeight": 302,
+  "pivot": {
+    "x": 0.5,
+    "y": 1
+  },
+  "scale": 1,
+  "animations": {
+    "Idle": {
+      "fps": 4,
+      "loopMode": "loop",
+      "frames": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "Slither": {
+      "fps": 6,
+      "loopMode": "loop",
+      "frames": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ]
+    },
+    "Ground Slam": {
+      "fps": 8,
+      "loopMode": "once",
+      "frames": [
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18
+      ]
+    },
+    "Self Buff": {
+      "fps": 6,
+      "loopMode": "once",
+      "frames": [
+        19,
+        20,
+        21,
+        22,
+        23,
+        24
+      ]
+    },
+    "Acid Bomb": {
+      "fps": 7,
+      "loopMode": "once",
+      "frames": [
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31
+      ]
+    },
+    "Hurt": {
+      "fps": 8,
+      "loopMode": "once",
+      "frames": [
+        32,
+        33,
+        34
+      ]
+    }
+  },
+  "frames": [
+    {
+      "index": 0,
+      "animation": "Idle",
+      "frame": 0,
+      "x": 2,
+      "y": 2,
+      "w": 64,
+      "h": 48,
+      "durationMs": 450
+    },
+    {
+      "index": 1,
+      "animation": "Idle",
+      "frame": 1,
+      "x": 68,
+      "y": 2,
+      "w": 64,
+      "h": 48,
+      "durationMs": 325
+    },
+    {
+      "index": 2,
+      "animation": "Idle",
+      "frame": 2,
+      "x": 134,
+      "y": 2,
+      "w": 64,
+      "h": 48,
+      "durationMs": 375
+    },
+    {
+      "index": 3,
+      "animation": "Idle",
+      "frame": 3,
+      "x": 200,
+      "y": 2,
+      "w": 64,
+      "h": 48,
+      "durationMs": 325
+    },
+    {
+      "index": 4,
+      "animation": "Idle",
+      "frame": 4,
+      "x": 266,
+      "y": 2,
+      "w": 64,
+      "h": 48,
+      "durationMs": 300
+    },
+    {
+      "index": 5,
+      "animation": "Idle",
+      "frame": 5,
+      "x": 332,
+      "y": 2,
+      "w": 64,
+      "h": 48,
+      "durationMs": 400
+    },
+    {
+      "index": 6,
+      "animation": "Slither",
+      "frame": 0,
+      "x": 2,
+      "y": 52,
+      "w": 64,
+      "h": 48,
+      "durationMs": 183
+    },
+    {
+      "index": 7,
+      "animation": "Slither",
+      "frame": 1,
+      "x": 68,
+      "y": 52,
+      "w": 64,
+      "h": 48,
+      "durationMs": 167
+    },
+    {
+      "index": 8,
+      "animation": "Slither",
+      "frame": 2,
+      "x": 134,
+      "y": 52,
+      "w": 64,
+      "h": 48,
+      "durationMs": 183
+    },
+    {
+      "index": 9,
+      "animation": "Slither",
+      "frame": 3,
+      "x": 200,
+      "y": 52,
+      "w": 64,
+      "h": 48,
+      "durationMs": 175
+    },
+    {
+      "index": 10,
+      "animation": "Slither",
+      "frame": 4,
+      "x": 266,
+      "y": 52,
+      "w": 64,
+      "h": 48,
+      "durationMs": 167
+    },
+    {
+      "index": 11,
+      "animation": "Slither",
+      "frame": 5,
+      "x": 332,
+      "y": 52,
+      "w": 64,
+      "h": 48,
+      "durationMs": 183
+    },
+    {
+      "index": 12,
+      "animation": "Ground Slam",
+      "frame": 0,
+      "x": 2,
+      "y": 102,
+      "w": 64,
+      "h": 48,
+      "durationMs": 131
+    },
+    {
+      "index": 13,
+      "animation": "Ground Slam",
+      "frame": 1,
+      "x": 68,
+      "y": 102,
+      "w": 64,
+      "h": 48,
+      "durationMs": 119
+    },
+    {
+      "index": 14,
+      "animation": "Ground Slam",
+      "frame": 2,
+      "x": 134,
+      "y": 102,
+      "w": 64,
+      "h": 48,
+      "durationMs": 156
+    },
+    {
+      "index": 15,
+      "animation": "Ground Slam",
+      "frame": 3,
+      "x": 200,
+      "y": 102,
+      "w": 64,
+      "h": 48,
+      "durationMs": 94
+    },
+    {
+      "index": 16,
+      "animation": "Ground Slam",
+      "frame": 4,
+      "x": 266,
+      "y": 102,
+      "w": 64,
+      "h": 48,
+      "durationMs": 163
+    },
+    {
+      "index": 17,
+      "animation": "Ground Slam",
+      "frame": 5,
+      "x": 332,
+      "y": 102,
+      "w": 64,
+      "h": 48,
+      "durationMs": 131
+    },
+    {
+      "index": 18,
+      "animation": "Ground Slam",
+      "frame": 6,
+      "x": 398,
+      "y": 102,
+      "w": 64,
+      "h": 48,
+      "durationMs": 125
+    },
+    {
+      "index": 19,
+      "animation": "Self Buff",
+      "frame": 0,
+      "x": 2,
+      "y": 152,
+      "w": 64,
+      "h": 48,
+      "durationMs": 175
+    },
+    {
+      "index": 20,
+      "animation": "Self Buff",
+      "frame": 1,
+      "x": 68,
+      "y": 152,
+      "w": 64,
+      "h": 48,
+      "durationMs": 167
+    },
+    {
+      "index": 21,
+      "animation": "Self Buff",
+      "frame": 2,
+      "x": 134,
+      "y": 152,
+      "w": 64,
+      "h": 48,
+      "durationMs": 192
+    },
+    {
+      "index": 22,
+      "animation": "Self Buff",
+      "frame": 3,
+      "x": 200,
+      "y": 152,
+      "w": 64,
+      "h": 48,
+      "durationMs": 200
+    },
+    {
+      "index": 23,
+      "animation": "Self Buff",
+      "frame": 4,
+      "x": 266,
+      "y": 152,
+      "w": 64,
+      "h": 48,
+      "durationMs": 175
+    },
+    {
+      "index": 24,
+      "animation": "Self Buff",
+      "frame": 5,
+      "x": 332,
+      "y": 152,
+      "w": 64,
+      "h": 48,
+      "durationMs": 158
+    },
+    {
+      "index": 25,
+      "animation": "Acid Bomb",
+      "frame": 0,
+      "x": 2,
+      "y": 202,
+      "w": 64,
+      "h": 48,
+      "durationMs": 150
+    },
+    {
+      "index": 26,
+      "animation": "Acid Bomb",
+      "frame": 1,
+      "x": 68,
+      "y": 202,
+      "w": 64,
+      "h": 48,
+      "durationMs": 143
+    },
+    {
+      "index": 27,
+      "animation": "Acid Bomb",
+      "frame": 2,
+      "x": 134,
+      "y": 202,
+      "w": 64,
+      "h": 48,
+      "durationMs": 157
+    },
+    {
+      "index": 28,
+      "animation": "Acid Bomb",
+      "frame": 3,
+      "x": 200,
+      "y": 202,
+      "w": 64,
+      "h": 48,
+      "durationMs": 129
+    },
+    {
+      "index": 29,
+      "animation": "Acid Bomb",
+      "frame": 4,
+      "x": 266,
+      "y": 202,
+      "w": 64,
+      "h": 48,
+      "durationMs": 171
+    },
+    {
+      "index": 30,
+      "animation": "Acid Bomb",
+      "frame": 5,
+      "x": 332,
+      "y": 202,
+      "w": 64,
+      "h": 48,
+      "durationMs": 157
+    },
+    {
+      "index": 31,
+      "animation": "Acid Bomb",
+      "frame": 6,
+      "x": 398,
+      "y": 202,
+      "w": 64,
+      "h": 48,
+      "durationMs": 136
+    },
+    {
+      "index": 32,
+      "animation": "Hurt",
+      "frame": 0,
+      "x": 2,
+      "y": 252,
+      "w": 64,
+      "h": 48,
+      "durationMs": 119
+    },
+    {
+      "index": 33,
+      "animation": "Hurt",
+      "frame": 1,
+      "x": 68,
+      "y": 252,
+      "w": 64,
+      "h": 48,
+      "durationMs": 125
+    },
+    {
+      "index": 34,
+      "animation": "Hurt",
+      "frame": 2,
+      "x": 134,
+      "y": 252,
+      "w": 64,
+      "h": 48,
+      "durationMs": 125
+    }
+  ]
+}

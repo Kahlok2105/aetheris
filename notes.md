@@ -48,3 +48,56 @@
 - Not Tested: keyboard and touch parity in the scene.
 
 **Defects:** None found in automated checks. Scene behavior is unverified until it is run in a browser.
+
+---
+
+# Stat Bonus Wiring & 17-Weapon Catalog — Implementation and QA Report
+
+## What Changed
+
+- `src/core/models/types.ts`
+  - Added `hpOnHit?: number` to `CombatStats` (new canonical key).
+  - Added `twoHanded?: boolean` to `ItemDefinition`.
+- `src/core/systems/stats.ts`
+  - `applyStatBonuses` now adds `hpRegen`, `mpRegen`, `hpOnHit`, and `knockbackResist`.
+  - `computeCharacterStats` clamps these values to zero or the hard cap. It also skips the offhand item when a two-handed weapon is equipped.
+  - Added `getPassiveMpRegen` (falls back to 3/s if `mpRegen` is 0), `applyRegenTick`, and `rollEvasion` (clamped to `[0, STAT_HARD_CAPS.evasionMax]` = 0.45).
+  - `critChanceMax` was found set to `1` in the working tree. The types comment and the existing test say `0.65`. It was restored to `0.65`.
+- `src/game/scenes/WorldScene.ts`
+  - The 1-second regen tick now adds `stats.hpRegen` and uses `stats.mpRegen` (or the 3/s fallback).
+  - `applyPlayerDamage` rolls `stats.evasion`. A dodge gives 0.6s invulnerability and shows "EVADED!".
+  - `damageMonster` heals by `stats.hpOnHit` on each landed hit.
+- `src/core/systems/inventory.ts` and `src/core/store/gameStore.ts`
+  - Equipping a two-handed weapon moves the equipped offhand back to the bag.
+  - Equipping an offhand while a two-handed weapon is equipped is rejected with "Two-handed weapon equipped".
+  - Loading an old save with a two-handed weapon and an offhand moves the offhand to the bag.
+- `src/core/data/items.ts`
+  - Added the missing catalog weapons: `wpn_steel_rapier`, `wpn_serrated_sword`, `wpn_woodcutter_hatchet`, `wpn_butchers_axe`, `wpn_timber_broadaxe`, `wpn_training_bow`, `wpn_briar_composite`, `wpn_kitchen_knife`, `wpn_dew_dirk`, `wpn_amber_stiletto`, `wpn_nightfall_fang`, `wpn_training_wand`, `wpn_oak_staff`, `wpn_emerald_hands`.
+  - Added `twoHanded: true` to `wpn_moss_greatsword`, `wpn_oak_longbow`, and `wpn_gale_recurve`.
+  - Kept the existing `wpn_iron_broadsword`, `wpn_ash_staff`, and `wpn_gale_recurve` definitions.
+- `src/ui/components/ItemGrid.tsx` and `src/ui/components/Modals.tsx`
+  - Item bonus text now prints attack speed, crit, evasion, jump, HP/s, MP/s, HP on hit, knockback resist, and cooldown reduction.
+  - Item comparison deltas include these stats and scale percent values correctly.
+- Tests: added coverage in `src/core/__tests__/core.test.ts` and `src/game/__tests__/animations.test.ts`.
+
+## Reconciliation Notes
+
+- `pendingHooks.hpOnHit: 5` on Serrated Sword became `statBonuses.hpOnHit: 5`. It is typed and wired.
+- `pendingHooks.mpRegen: 2` on Emerald Hands became `statBonuses.mpRegen: 2`. The existing key was used.
+- No `manaRegen` or `attspeed` style aliases were added. Canonical keys are used.
+- `greatsword` and `greataxe` map to the existing `sword` and `axe` `WeaponKind`s. No new swing profiles were added.
+- Bow policy: all bows are `twoHanded: true`, so the offhand slot is blocked.
+- Existing items kept their established balance: Rusty Sword, Oak Longbow (Lv.1 scout starter), Gale Recurve, and Moss Greatsword (Lv.8 boss drop). The suggested JSON values for those were not applied.
+- `knockbackResist` is now added, clamped, and displayed. It is not used for movement because the player has no knockback effect.
+- The blacksmith stock list and drop tables were not changed. New weapons with `buyValue` are not sold or dropped yet.
+- The UI was not viewed in a browser, so the new bonus labels and the "EVADED!" text are not visually checked.
+
+## Verification
+
+Command: `npx tsc --noEmit && npm run test -- --run && npm run build`
+
+| Check | Result |
+|---|---|
+| `tsc --noEmit` | Pass |
+| `vitest run --run` | 6 files, 74 tests passed |
+| `vite build` | Pass (only the existing large-chunk warning for Phaser) |

@@ -56,7 +56,7 @@ export const QUEST_DEFINITIONS: Record<string, QuestDefinition> = {
     id: 'q3_slime_cull',
     title: 'Meadow Cleanup',
     description:
-      'Head east into Green Meadow and defeat 5 Meadow Slimes.',
+      'Head east into Green Meadow and defeat 5 Moss Slimes.',
     giverNpcId: 'npc_elder_rowan',
     turnInNpcId: 'npc_elder_rowan',
     nextQuestId: 'q4_moss_golem',
@@ -64,8 +64,8 @@ export const QUEST_DEFINITIONS: Record<string, QuestDefinition> = {
       {
         id: 'kill_slimes',
         type: 'kill_monster',
-        targetId: 'meadow_slime',
-        label: 'Defeat Meadow Slimes',
+        targetId: 'moss_slime',
+        label: 'Defeat Moss Slimes',
         requiredCount: 5,
       },
     ],
@@ -100,7 +100,7 @@ export const QUEST_DEFINITIONS: Record<string, QuestDefinition> = {
     id: 'q5_job_advance',
     title: 'Job Advancement',
     description:
-      "You are ready to choose your path. Enter Slime King's Grotto from Green Meadow, defeat the Slime King, then return to Elder Rowan to choose Warrior, Scout, or Mage.",
+      "You are ready to choose your path. Enter Moss Slime King's Grotto from Green Meadow, defeat the Moss Slime King, then return to Elder Rowan to choose Warrior, Scout, or Mage.",
     giverNpcId: 'npc_elder_rowan',
     turnInNpcId: 'npc_elder_rowan',
     prerequisiteQuestId: null,
@@ -111,8 +111,8 @@ export const QUEST_DEFINITIONS: Record<string, QuestDefinition> = {
       {
         id: 'kill_slime_king',
         type: 'kill_monster',
-        targetId: 'slime_king',
-        label: 'Defeat the Slime King',
+        targetId: 'moss_slime_king',
+        label: 'Defeat the Moss Slime King',
         requiredCount: 1,
       },
     ],

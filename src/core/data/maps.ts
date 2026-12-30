@@ -33,6 +33,13 @@ export interface MonsterDef {
   xpReward: number;
   goldReward: number;
   isBoss?: boolean;
+  /** Elite miniboss variant (for example the Elite Spore Mushroom). */
+  isMiniboss?: boolean;
+  elite?: boolean;
+  /** Atlas spec id to reuse when this mob shares another mob's sheet. */
+  sheetId?: string;
+  /** Extra visual scale on top of the sheet meta scale (keeps bottom-center pivot). */
+  displayScale?: number;
   colorHex: string;
   width: number;
   height: number;
@@ -105,9 +112,9 @@ export interface IdleZoneConfig {
 }
 
 export const MONSTER_DEFINITIONS: Record<string, MonsterDef> = {
-  meadow_slime: {
-    id: 'meadow_slime',
-    name: 'Meadow Slime',
+  moss_slime: {
+    id: 'moss_slime',
+    name: 'Moss Slime',
     level: 1,
     maxHp: 38,
     attack: 6,
@@ -116,8 +123,9 @@ export const MONSTER_DEFINITIONS: Record<string, MonsterDef> = {
     xpReward: 14,
     goldReward: 5,
     colorHex: '#63c74d',
-    width: 34,
-    height: 28,
+    width: 30,
+    height: 26,
+    displayScale: 2,
     dropTable: [
       { itemId: 'mat_slime_gel', chance: 0.45 },
       { itemId: 'eq_sweaty_headband', chance: 0.08 },
@@ -127,24 +135,67 @@ export const MONSTER_DEFINITIONS: Record<string, MonsterDef> = {
       { itemId: 'eq_copper_ring', chance: 0.04 },
     ],
   },
-  stump_sprite: {
-    id: 'stump_sprite',
-    name: 'Bark Stump',
-    level: 4,
-    maxHp: 75,
-    attack: 10,
-    defense: 5,
-    moveSpeed: 48,
-    xpReward: 26,
-    goldReward: 9,
-    colorHex: '#8b5e3c',
-    width: 38,
-    height: 42,
+  forest_rabbit: {
+    id: 'forest_rabbit',
+    name: 'Forest Rabbit',
+    level: 3,
+    maxHp: 58,
+    attack: 9,
+    defense: 3,
+    moveSpeed: 78,
+    xpReward: 20,
+    goldReward: 7,
+    colorHex: '#c8a97e',
+    width: 30,
+    height: 28,
     dropTable: [
       { itemId: 'eq_leather_guards', chance: 0.07 },
       { itemId: 'eq_linen_tunic', chance: 0.06 },
       { itemId: 'eq_work_gloves', chance: 0.05 },
       { itemId: 'eq_swift_boots', chance: 0.04 },
+    ],
+  },
+  spore_mushroom: {
+    id: 'spore_mushroom',
+    name: 'Spore Mushroom',
+    level: 5,
+    maxHp: 72,
+    attack: 11,
+    defense: 4,
+    moveSpeed: 46,
+    xpReward: 26,
+    goldReward: 9,
+    colorHex: '#8a9a5b',
+    width: 30,
+    height: 30,
+    dropTable: [
+      { itemId: 'eq_leather_cap', chance: 0.08 },
+      { itemId: 'eq_linen_tunic', chance: 0.05 },
+      { itemId: 'eq_copper_ring', chance: 0.04 },
+    ],
+  },
+  spore_mushroom_elite: {
+    id: 'spore_mushroom_elite',
+    name: 'Elite Spore Mushroom',
+    level: 6,
+    maxHp: 220,
+    attack: 14,
+    defense: 6,
+    moveSpeed: 42,
+    xpReward: 120,
+    goldReward: 45,
+    isMiniboss: true,
+    elite: true,
+    sheetId: 'spore_mushroom',
+    displayScale: 1.6,
+    colorHex: '#84cc16',
+    width: 48,
+    height: 50,
+    dropTable: [
+      { itemId: 'eq_leather_cap', chance: 0.15 },
+      { itemId: 'eq_oak_buckler', chance: 0.1 },
+      { itemId: 'eq_work_gloves', chance: 0.1 },
+      { itemId: 'eq_copper_ring', chance: 0.08 },
     ],
   },
   stone_boar: {
@@ -203,9 +254,9 @@ export const MONSTER_DEFINITIONS: Record<string, MonsterDef> = {
       // Placeholder drops: customize later
     ],
   },
-  slime_king: {
-    id: 'slime_king',
-    name: 'Slime King',
+  moss_slime_king: {
+    id: 'moss_slime_king',
+    name: 'Moss Slime King',
     level: 11,
     maxHp: 520,
     attack: 26,
@@ -215,8 +266,8 @@ export const MONSTER_DEFINITIONS: Record<string, MonsterDef> = {
     goldReward: 80,
     isBoss: true,
     colorHex: '#2f9e44',
-    width: 72,
-    height: 56,
+    width: 64,
+    height: 48,
     dropTable: [
       { itemId: 'mat_slime_gel', chance: 1 },
       { itemId: 'eq_oak_buckler', chance: 0.12 },
@@ -254,9 +305,9 @@ export const MAP_DEFINITIONS: Record<string, MapDefinition> = {
       },
     ],
     spawns: [
-      { monsterId: 'meadow_slime', x: 520, y: 600, patrolRadius: 150 },
-      { monsterId: 'meadow_slime', x: 360, y: 470, patrolRadius: 110 },
-      { monsterId: 'meadow_slime', x: 820, y: 410, patrolRadius: 130 },
+      { monsterId: 'moss_slime', x: 520, y: 600, patrolRadius: 150 },
+      { monsterId: 'forest_rabbit', x: 360, y: 470, patrolRadius: 110 },
+      { monsterId: 'spore_mushroom', x: 820, y: 410, patrolRadius: 130 },
       { monsterId: 'stone_boar', x: 920, y: 600, patrolRadius: 180 },
       { monsterId: 'stone_boar', x: 1120, y: 500, patrolRadius: 110 },
     ],
@@ -405,15 +456,16 @@ export const MAP_DEFINITIONS: Record<string, MapDefinition> = {
         targetMapId: 'field_slime_grotto',
         targetX: 120,
         targetY: 580,
-        label: "To Slime King's Grotto",
+        label: "To Moss Slime King's Grotto",
       },
     ],
     spawns: [
-      { monsterId: 'meadow_slime', x: 420, y: 640, patrolRadius: 150 },
-      { monsterId: 'meadow_slime', x: 820, y: 640, patrolRadius: 180 },
-      { monsterId: 'meadow_slime', x: 380, y: 510, patrolRadius: 110 },
-      { monsterId: 'stump_sprite', x: 820, y: 440, patrolRadius: 130 },
-      { monsterId: 'stump_sprite', x: 1240, y: 500, patrolRadius: 120 },
+      { monsterId: 'moss_slime', x: 420, y: 640, patrolRadius: 150 },
+      { monsterId: 'moss_slime', x: 820, y: 640, patrolRadius: 180 },
+      { monsterId: 'forest_rabbit', x: 380, y: 510, patrolRadius: 110 },
+      { monsterId: 'spore_mushroom', x: 820, y: 440, patrolRadius: 130 },
+      { monsterId: 'forest_rabbit', x: 1240, y: 500, patrolRadius: 120 },
+      { monsterId: 'spore_mushroom_elite', x: 1320, y: 620, patrolRadius: 110 },
     ],
     resourceNodes: [
       {
@@ -483,7 +535,7 @@ export const MAP_DEFINITIONS: Record<string, MapDefinition> = {
   },
   field_slime_grotto: {
     id: 'field_slime_grotto',
-    name: "Slime King's Grotto (Lv 10 Trial)",
+    name: "Moss Slime King's Grotto (Lv 10 Trial)",
     isSafeZone: false,
     recommendedLevel: 10,
     width: 1200,
@@ -512,7 +564,7 @@ export const MAP_DEFINITIONS: Record<string, MapDefinition> = {
       },
     ],
     spawns: [
-      { monsterId: 'slime_king', x: 900, y: 580, patrolRadius: 180 },
+      { monsterId: 'moss_slime_king', x: 900, y: 580, patrolRadius: 180 },
     ],
     resourceNodes: [],
   },

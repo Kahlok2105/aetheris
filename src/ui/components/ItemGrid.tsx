@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ITEM_DEFINITIONS } from '../../core/data/items';
 import type {
+  CombatStats,
   EquipSlot,
   ItemDefinition,
   ItemInstance,
@@ -30,25 +31,51 @@ const RARITY_LABELS: Record<ItemRarity, string> = {
 };
 
 const STAT_KEYS: Array<{
-  key: 'attack' | 'defense' | 'maxHp' | 'maxMp' | 'moveSpeed';
+  key: keyof CombatStats;
   label: string;
+  percent?: boolean;
 }> = [
   { key: 'attack', label: 'Atk' },
   { key: 'defense', label: 'Def' },
   { key: 'maxHp', label: 'HP' },
   { key: 'maxMp', label: 'MP' },
   { key: 'moveSpeed', label: 'Spd' },
+  { key: 'attackSpeed', label: 'Atk Spd', percent: true },
+  { key: 'critChance', label: 'Crit', percent: true },
+  { key: 'evasion', label: 'Eva', percent: true },
+  { key: 'jumpForce', label: 'Jump' },
+  { key: 'hpRegen', label: 'HP/s' },
+  { key: 'mpRegen', label: 'MP/s' },
+  { key: 'hpOnHit', label: 'HP on Hit' },
+  { key: 'knockbackResist', label: 'KB Res', percent: true },
+  { key: 'cooldownReduction', label: 'CDR', percent: true },
 ];
 
+function formatPercentBonus(value: number): number {
+  return Number((value * 100).toFixed(1));
+}
+
 function formatItemBonuses(def: ItemDefinition | null | undefined): string {
-  if (!def) return '';
+  if (!def?.statBonuses) return '';
+  const b = def.statBonuses;
   const parts: string[] = [];
-  if (def.statBonuses?.attack) parts.push(`+${def.statBonuses.attack} Atk`);
-  if (def.statBonuses?.defense) parts.push(`+${def.statBonuses.defense} Def`);
-  if (def.statBonuses?.maxHp) parts.push(`+${def.statBonuses.maxHp} HP`);
-  if (def.statBonuses?.maxMp) parts.push(`+${def.statBonuses.maxMp} MP`);
-  if (def.statBonuses?.moveSpeed) {
-    parts.push(`+${Math.round(def.statBonuses.moveSpeed)} Spd`);
+  if (b.attack) parts.push(`+${b.attack} Atk`);
+  if (b.defense) parts.push(`+${b.defense} Def`);
+  if (b.maxHp) parts.push(`+${b.maxHp} HP`);
+  if (b.maxMp) parts.push(`+${b.maxMp} MP`);
+  if (b.moveSpeed) parts.push(`+${Math.round(b.moveSpeed)} Spd`);
+  if (b.attackSpeed) parts.push(`+${formatPercentBonus(b.attackSpeed)}% Atk Spd`);
+  if (b.critChance) parts.push(`+${formatPercentBonus(b.critChance)}% Crit`);
+  if (b.evasion) parts.push(`+${formatPercentBonus(b.evasion)}% Eva`);
+  if (b.jumpForce) parts.push(`+${Math.round(b.jumpForce)} Jump`);
+  if (b.hpRegen) parts.push(`+${b.hpRegen} HP/s`);
+  if (b.mpRegen) parts.push(`+${b.mpRegen} MP/s`);
+  if (b.hpOnHit) parts.push(`+${b.hpOnHit} HP on Hit`);
+  if (b.knockbackResist) {
+    parts.push(`+${formatPercentBonus(b.knockbackResist)}% KB Res`);
+  }
+  if (b.cooldownReduction) {
+    parts.push(`+${formatPercentBonus(b.cooldownReduction)}% CDR`);
   }
   return parts.join(', ');
 }
@@ -58,10 +85,10 @@ function getEquipmentDeltas(
   equippedDef: ItemDefinition | null | undefined
 ): Array<{ label: string; delta: number }> {
   const deltas: Array<{ label: string; delta: number }> = [];
-  for (const { key, label } of STAT_KEYS) {
+  for (const { key, label, percent } of STAT_KEYS) {
     const nextVal = candidate.statBonuses?.[key] ?? 0;
     const prevVal = equippedDef?.statBonuses?.[key] ?? 0;
-    const diff = Math.round(nextVal - prevVal);
+    const diff = Math.round((nextVal - prevVal) * (percent ? 100 : 1));
     if (diff !== 0) {
       deltas.push({ label, delta: diff });
     }

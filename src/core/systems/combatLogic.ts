@@ -39,6 +39,13 @@ export interface CombatTickEvents {
   mpSpent: number;
 }
 
+export interface BasicAttackTiming {
+  /** Seconds from swing start to the contact frame (damage lands here). */
+  windupSec: number;
+  /** Seconds from the contact frame back to idle. */
+  recoverySec: number;
+}
+
 const Y_BAND_TOLERANCE_PX = 56;
 const BEHIND_OVERLAP_PX = 48;
 const BASIC_WINDUP_SEC = 0.09;
@@ -88,6 +95,8 @@ export class CombatStateMachine {
   private pendingBasicTarget: TargetableEnemy | null = null;
   private bufferedSkill: { skill: SkillDefinition; ttl: number } | null = null;
   private activeSkillCast: { skill: SkillDefinition; hitFired: boolean } | null = null;
+  private basicWindupSec = BASIC_WINDUP_SEC;
+  private basicRecoverySec = BASIC_RECOVERY_SEC;
 
   public queueSkill(skill: SkillDefinition): void {
     this.bufferedSkill = { skill, ttl: INPUT_BUFFER_SEC };
@@ -196,7 +205,7 @@ export class CombatStateMachine {
         }
         this.pendingBasicTarget = null;
         this.state = 'BasicAttackRecovery';
-        this.stateTimer = BASIC_RECOVERY_SEC;
+        this.stateTimer = this.basicRecoverySec;
       }
       return events;
     }
@@ -241,7 +250,8 @@ export class CombatStateMachine {
     facing: number,
     attackRange: number,
     attackSpeed: number,
-    enemies: TargetableEnemy[]
+    enemies: TargetableEnemy[],
+    timing?: BasicAttackTiming
   ): number | null {
     if (
       this.basicCooldown > 0 ||
@@ -263,9 +273,11 @@ export class CombatStateMachine {
     );
     if (!target) return null;
 
+    this.basicWindupSec = Math.max(0.01, timing?.windupSec ?? BASIC_WINDUP_SEC);
+    this.basicRecoverySec = Math.max(0.01, timing?.recoverySec ?? BASIC_RECOVERY_SEC);
     this.pendingBasicTarget = target;
     this.state = 'BasicAttackWindup';
-    this.stateTimer = BASIC_WINDUP_SEC;
+    this.stateTimer = this.basicWindupSec;
     this.basicCooldown = 1 / Math.max(0.5, attackSpeed);
     return target.x >= playerX ? 1 : -1;
   }
