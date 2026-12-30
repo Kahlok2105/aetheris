@@ -1,0 +1,488 @@
+{
+  "name": "Dandy-Puff",
+  "image": "dandy_puff_sheet.png",
+  "frameWidth": 40,
+  "frameHeight": 40,
+  "sheetWidth": 254,
+  "sheetHeight": 296,
+  "pivot": {
+    "x": 0.5,
+    "y": 1
+  },
+  "scale": 1,
+  "animations": {
+    "Idle": {
+      "fps": 4,
+      "loopMode": "loop",
+      "frames": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "Hop": {
+      "fps": 7,
+      "loopMode": "loop",
+      "frames": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ]
+    },
+    "Walk": {
+      "fps": 6,
+      "loopMode": "loop",
+      "frames": [
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    "Jump": {
+      "fps": 7,
+      "loopMode": "once",
+      "frames": [
+        18,
+        19,
+        20,
+        21,
+        22
+      ]
+    },
+    "Leaf Slap": {
+      "fps": 9,
+      "loopMode": "once",
+      "frames": [
+        23,
+        24,
+        25,
+        26
+      ]
+    },
+    "Pollen Puff": {
+      "fps": 7,
+      "loopMode": "once",
+      "frames": [
+        27,
+        28,
+        29,
+        30,
+        31,
+        32
+      ]
+    },
+    "Seed Hop": {
+      "fps": 8,
+      "loopMode": "once",
+      "frames": [
+        33,
+        34,
+        35,
+        36,
+        37,
+        38
+      ]
+    }
+  },
+  "frames": [
+    {
+      "index": 0,
+      "animation": "Idle",
+      "frame": 0,
+      "x": 2,
+      "y": 2,
+      "w": 40,
+      "h": 40,
+      "durationMs": 450
+    },
+    {
+      "index": 1,
+      "animation": "Idle",
+      "frame": 1,
+      "x": 44,
+      "y": 2,
+      "w": 40,
+      "h": 40,
+      "durationMs": 325
+    },
+    {
+      "index": 2,
+      "animation": "Idle",
+      "frame": 2,
+      "x": 86,
+      "y": 2,
+      "w": 40,
+      "h": 40,
+      "durationMs": 375
+    },
+    {
+      "index": 3,
+      "animation": "Idle",
+      "frame": 3,
+      "x": 128,
+      "y": 2,
+      "w": 40,
+      "h": 40,
+      "durationMs": 350
+    },
+    {
+      "index": 4,
+      "animation": "Idle",
+      "frame": 4,
+      "x": 170,
+      "y": 2,
+      "w": 40,
+      "h": 40,
+      "durationMs": 300
+    },
+    {
+      "index": 5,
+      "animation": "Idle",
+      "frame": 5,
+      "x": 212,
+      "y": 2,
+      "w": 40,
+      "h": 40,
+      "durationMs": 400
+    },
+    {
+      "index": 6,
+      "animation": "Hop",
+      "frame": 0,
+      "x": 2,
+      "y": 44,
+      "w": 40,
+      "h": 40,
+      "durationMs": 143
+    },
+    {
+      "index": 7,
+      "animation": "Hop",
+      "frame": 1,
+      "x": 44,
+      "y": 44,
+      "w": 40,
+      "h": 40,
+      "durationMs": 136
+    },
+    {
+      "index": 8,
+      "animation": "Hop",
+      "frame": 2,
+      "x": 86,
+      "y": 44,
+      "w": 40,
+      "h": 40,
+      "durationMs": 171
+    },
+    {
+      "index": 9,
+      "animation": "Hop",
+      "frame": 3,
+      "x": 128,
+      "y": 44,
+      "w": 40,
+      "h": 40,
+      "durationMs": 136
+    },
+    {
+      "index": 10,
+      "animation": "Hop",
+      "frame": 4,
+      "x": 170,
+      "y": 44,
+      "w": 40,
+      "h": 40,
+      "durationMs": 143
+    },
+    {
+      "index": 11,
+      "animation": "Hop",
+      "frame": 5,
+      "x": 212,
+      "y": 44,
+      "w": 40,
+      "h": 40,
+      "durationMs": 157
+    },
+    {
+      "index": 12,
+      "animation": "Walk",
+      "frame": 0,
+      "x": 2,
+      "y": 86,
+      "w": 40,
+      "h": 40,
+      "durationMs": 175
+    },
+    {
+      "index": 13,
+      "animation": "Walk",
+      "frame": 1,
+      "x": 44,
+      "y": 86,
+      "w": 40,
+      "h": 40,
+      "durationMs": 158
+    },
+    {
+      "index": 14,
+      "animation": "Walk",
+      "frame": 2,
+      "x": 86,
+      "y": 86,
+      "w": 40,
+      "h": 40,
+      "durationMs": 167
+    },
+    {
+      "index": 15,
+      "animation": "Walk",
+      "frame": 3,
+      "x": 128,
+      "y": 86,
+      "w": 40,
+      "h": 40,
+      "durationMs": 175
+    },
+    {
+      "index": 16,
+      "animation": "Walk",
+      "frame": 4,
+      "x": 170,
+      "y": 86,
+      "w": 40,
+      "h": 40,
+      "durationMs": 158
+    },
+    {
+      "index": 17,
+      "animation": "Walk",
+      "frame": 5,
+      "x": 212,
+      "y": 86,
+      "w": 40,
+      "h": 40,
+      "durationMs": 167
+    },
+    {
+      "index": 18,
+      "animation": "Jump",
+      "frame": 0,
+      "x": 2,
+      "y": 128,
+      "w": 40,
+      "h": 40,
+      "durationMs": 136
+    },
+    {
+      "index": 19,
+      "animation": "Jump",
+      "frame": 1,
+      "x": 44,
+      "y": 128,
+      "w": 40,
+      "h": 40,
+      "durationMs": 143
+    },
+    {
+      "index": 20,
+      "animation": "Jump",
+      "frame": 2,
+      "x": 86,
+      "y": 128,
+      "w": 40,
+      "h": 40,
+      "durationMs": 193
+    },
+    {
+      "index": 21,
+      "animation": "Jump",
+      "frame": 3,
+      "x": 128,
+      "y": 128,
+      "w": 40,
+      "h": 40,
+      "durationMs": 150
+    },
+    {
+      "index": 22,
+      "animation": "Jump",
+      "frame": 4,
+      "x": 170,
+      "y": 128,
+      "w": 40,
+      "h": 40,
+      "durationMs": 143
+    },
+    {
+      "index": 23,
+      "animation": "Leaf Slap",
+      "frame": 0,
+      "x": 2,
+      "y": 170,
+      "w": 40,
+      "h": 40,
+      "durationMs": 100
+    },
+    {
+      "index": 24,
+      "animation": "Leaf Slap",
+      "frame": 1,
+      "x": 44,
+      "y": 170,
+      "w": 40,
+      "h": 40,
+      "durationMs": 133
+    },
+    {
+      "index": 25,
+      "animation": "Leaf Slap",
+      "frame": 2,
+      "x": 86,
+      "y": 170,
+      "w": 40,
+      "h": 40,
+      "durationMs": 106
+    },
+    {
+      "index": 26,
+      "animation": "Leaf Slap",
+      "frame": 3,
+      "x": 128,
+      "y": 170,
+      "w": 40,
+      "h": 40,
+      "durationMs": 111
+    },
+    {
+      "index": 27,
+      "animation": "Pollen Puff",
+      "frame": 0,
+      "x": 2,
+      "y": 212,
+      "w": 40,
+      "h": 40,
+      "durationMs": 143
+    },
+    {
+      "index": 28,
+      "animation": "Pollen Puff",
+      "frame": 1,
+      "x": 44,
+      "y": 212,
+      "w": 40,
+      "h": 40,
+      "durationMs": 143
+    },
+    {
+      "index": 29,
+      "animation": "Pollen Puff",
+      "frame": 2,
+      "x": 86,
+      "y": 212,
+      "w": 40,
+      "h": 40,
+      "durationMs": 164
+    },
+    {
+      "index": 30,
+      "animation": "Pollen Puff",
+      "frame": 3,
+      "x": 128,
+      "y": 212,
+      "w": 40,
+      "h": 40,
+      "durationMs": 179
+    },
+    {
+      "index": 31,
+      "animation": "Pollen Puff",
+      "frame": 4,
+      "x": 170,
+      "y": 212,
+      "w": 40,
+      "h": 40,
+      "durationMs": 150
+    },
+    {
+      "index": 32,
+      "animation": "Pollen Puff",
+      "frame": 5,
+      "x": 212,
+      "y": 212,
+      "w": 40,
+      "h": 40,
+      "durationMs": 136
+    },
+    {
+      "index": 33,
+      "animation": "Seed Hop",
+      "frame": 0,
+      "x": 2,
+      "y": 254,
+      "w": 40,
+      "h": 40,
+      "durationMs": 119
+    },
+    {
+      "index": 34,
+      "animation": "Seed Hop",
+      "frame": 1,
+      "x": 44,
+      "y": 254,
+      "w": 40,
+      "h": 40,
+      "durationMs": 119
+    },
+    {
+      "index": 35,
+      "animation": "Seed Hop",
+      "frame": 2,
+      "x": 86,
+      "y": 254,
+      "w": 40,
+      "h": 40,
+      "durationMs": 156
+    },
+    {
+      "index": 36,
+      "animation": "Seed Hop",
+      "frame": 3,
+      "x": 128,
+      "y": 254,
+      "w": 40,
+      "h": 40,
+      "durationMs": 131
+    },
+    {
+      "index": 37,
+      "animation": "Seed Hop",
+      "frame": 4,
+      "x": 170,
+      "y": 254,
+      "w": 40,
+      "h": 40,
+      "durationMs": 125
+    },
+    {
+      "index": 38,
+      "animation": "Seed Hop",
+      "frame": 5,
+      "x": 212,
+      "y": 254,
+      "w": 40,
+      "h": 40,
+      "durationMs": 125
+    }
+  ]
+}

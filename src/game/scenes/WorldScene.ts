@@ -6,11 +6,10 @@ import {
   getActiveSkillById,
   getSkillsForClassNode,
 } from '../../core/data/skills';
+import { MONSTER_DEFINITIONS, type MonsterDef } from '../../core/data/mobs';
 import {
   MAP_DEFINITIONS,
-  MONSTER_DEFINITIONS,
   type MapDefinition,
-  type MonsterDef,
 } from '../../core/data/maps';
 import type { ActionResult, SkillDefinition } from '../../core/models/types';
 import type { GameStore } from '../../core/store/gameStore';
@@ -146,6 +145,8 @@ interface LiveMonster {
   sheetId: string;
   /** Sheet meta scale multiplied by def.displayScale. */
   baseScale: number;
+  /** Drawn sprite height in world pixels (frame height x baseScale). */
+  visualHeight: number;
   /** Per-cast Spore Puff guard: a cast can damage the player only once. */
   sporePuffHit: boolean;
   /** Seconds an action clip (hurt, attack, puff recovery) owns the sprite. */
@@ -1174,6 +1175,7 @@ export class WorldScene extends Phaser.Scene {
     }
 
     const baseScale = (mobMeta?.scale ?? 1) * (def.displayScale ?? 1);
+    const visualHeight = (mobMeta?.frameHeight ?? def.height) * baseScale;
     const sprite = this.physics.add.sprite(
       x,
       y,
@@ -1181,8 +1183,31 @@ export class WorldScene extends Phaser.Scene {
       hasSheet ? '0' : undefined
     );
     if (hasSheet && mobMeta) {
-      sprite.setOrigin(mobMeta.pivot.x, mobMeta.pivot.y);
+      // Pin the pivot to the lowest visible art row, not the frame bottom.
+      // That removes the visual gap without moving sprite.y below the ground,
+      // so the minimap marker and skill origin stay on the floor line.
+      const bottomPad = this.getSpriteBottomPadding(
+        texKey,
+        mobMeta.firstFrameRect
+      );
+      const feetLocalY = Math.max(1, mobMeta.frameHeight - bottomPad);
+      const originX = mobMeta.pivot.x;
+      const originY =
+        mobMeta.pivot.y === 1
+          ? feetLocalY / mobMeta.frameHeight
+          : mobMeta.pivot.y;
+      sprite.setOrigin(originX, originY);
       sprite.setScale(baseScale);
+      // Keep the physics body at the def footprint (feet only), not the scaled
+      // visual size. A 5x visual body would overlap upper platforms and float.
+      const body = sprite.body as Phaser.Physics.Arcade.Body;
+      const localW = def.width / baseScale;
+      const localH = def.height / baseScale;
+      body.setSize(localW, localH, false);
+      body.setOffset(
+        (mobMeta.frameWidth - localW) * originX,
+        feetLocalY - localH
+      );
       if (def.elite) {
         // Subtle elite tint; bottom-center pivot keeps the feet grounded.
         sprite.setTint(0xd9f99d);
@@ -1196,11 +1221,11 @@ export class WorldScene extends Phaser.Scene {
     sprite.setCollideWorldBounds(true);
     this.physics.add.collider(sprite, this.platforms);
 
-    const hpBarBg = this.add.rectangle(x, y - def.height / 2 - 10, 40, 5, 0x0f172a);
-    const hpBarFill = this.add.rectangle(x, y - def.height / 2 - 10, 40, 5, 0xef4444);
+    const hpBarBg = this.add.rectangle(x, y - visualHeight - 10, 40, 5, 0x0f172a);
+    const hpBarFill = this.add.rectangle(x, y - visualHeight - 10, 40, 5, 0xef4444);
     const label = this.addWorldText(
       x,
-      y - def.height / 2 - 22,
+      y - visualHeight - 22,
       def.elite ? `\u2605 Lv.${def.level} ${def.name}` : `Lv.${def.level} ${def.name}`,
       {
         fontSize: '11px',
@@ -1229,6 +1254,7 @@ export class WorldScene extends Phaser.Scene {
       ai: createEnemyAiRuntime(role, 1),
       sheetId,
       baseScale,
+      visualHeight,
       sporePuffHit: false,
       animLockTimer: 0,
       dead: false,
@@ -2373,7 +2399,7 @@ export class WorldScene extends Phaser.Scene {
           this.spawnSporePuffTelegraph(m);
           this.spawnFloatingText(
             m.sprite.x,
-            m.sprite.y - m.def.height * 0.5 - 34,
+            m.sprite.y - m.visualHeight - 34,
             'SPORE PUFF — MOVE!',
             '#bef264'
           );
@@ -2390,7 +2416,7 @@ export class WorldScene extends Phaser.Scene {
           m.telegraphZone.setStrokeStyle(2, 0xfef08a);
           this.spawnFloatingText(
             m.sprite.x,
-            m.sprite.y - m.def.height * 0.5 - 34,
+            m.sprite.y - m.visualHeight - 34,
             'GROUND SLAM — JUMP!',
             '#fbbf24'
           );
@@ -2552,13 +2578,13 @@ export class WorldScene extends Phaser.Scene {
     for (const m of this.monsters) {
       if (m.dead) continue;
       const ratio = Math.max(0, m.hp / m.def.maxHp);
-      m.hpBarBg.setPosition(m.sprite.x, m.sprite.y - m.def.height / 2 - 10);
+      m.hpBarBg.setPosition(m.sprite.x, m.sprite.y - m.visualHeight - 10);
       m.hpBarFill.setPosition(
         m.sprite.x - (40 * (1 - ratio)) / 2,
-        m.sprite.y - m.def.height / 2 - 10
+        m.sprite.y - m.visualHeight - 10
       );
       m.hpBarFill.width = 40 * ratio;
-      m.label.setPosition(m.sprite.x, m.sprite.y - m.def.height / 2 - 22);
+      m.label.setPosition(m.sprite.x, m.sprite.y - m.visualHeight - 22);
     }
   }
 

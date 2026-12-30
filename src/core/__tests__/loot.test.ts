@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ITEM_DEFINITIONS } from '../data/items';
-import { IDLE_ZONES, MONSTER_DEFINITIONS } from '../data/maps';
+import { IDLE_ZONES } from '../data/maps';
+import { MONSTER_DEFINITIONS } from '../data/mobs';
 import { createInitialAccount } from '../store/gameStore';
 import { simulateOfflineProgress } from '../systems/idleSimulator';
 import { rollDropTable, rollIdleDropTable } from '../systems/loot';

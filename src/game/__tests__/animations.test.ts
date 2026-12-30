@@ -500,6 +500,9 @@ describe('mob sheet specs and wired animation sets', () => {
       'spore_mushroom',
       'moss_slime',
       'moss_slime_king',
+      'dew_slime',
+      'dandy_puff',
+      'pebble_beetle',
     ]);
     expect(getMobSheetSpec('forest_rabbit')).toBeDefined();
     expect(getSpriteSheetPaths('mobs', 'forest_rabbit_sheet')).toEqual({
@@ -528,6 +531,21 @@ describe('mob sheet specs and wired animation sets', () => {
     });
     expect(getMobAnimSet('moss_slime').move).toBe('Hop');
     expect(getMobAnimSet('moss_slime_king').move).toBe('Slither');
+    expect(getMobAnimSet('dew_slime')).toEqual({
+      idle: 'Idle',
+      move: 'Hop',
+      attack: 'Gel Bump',
+    });
+    expect(getMobAnimSet('dandy_puff')).toEqual({
+      idle: 'Idle',
+      move: 'Hop',
+      attack: 'Leaf Slap',
+    });
+    expect(getMobAnimSet('pebble_beetle')).toEqual({
+      idle: 'Idle',
+      move: 'Hop',
+      attack: 'Horn Butt',
+    });
     expect(MOB_ANIM_SETS.spore_mushroom.special).toBe('Spore Puff');
     expect(buildAnimationKey('spore_mushroom', 'Spore Puff')).toBe(
       'spore_mushroom_spore puff'

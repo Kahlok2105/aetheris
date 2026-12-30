@@ -173,6 +173,30 @@ export const MOB_SHEET_SPECS: readonly SpriteSheetSpec[] = [
     jsonKey: 'mob_moss_slime_king_sheet_json',
     animPrefix: 'moss_slime_king',
   },
+  {
+    id: 'dew_slime',
+    category: 'mobs',
+    baseName: 'dew_slime_sheet',
+    textureKey: 'mob_dew_slime_sheet',
+    jsonKey: 'mob_dew_slime_sheet_json',
+    animPrefix: 'dew_slime',
+  },
+  {
+    id: 'dandy_puff',
+    category: 'mobs',
+    baseName: 'dandy_puff_sheet',
+    textureKey: 'mob_dandy_puff_sheet',
+    jsonKey: 'mob_dandy_puff_sheet_json',
+    animPrefix: 'dandy_puff',
+  },
+  {
+    id: 'pebble_beetle',
+    category: 'mobs',
+    baseName: 'pebble_beetle_sheet',
+    textureKey: 'mob_pebble_beetle_sheet',
+    jsonKey: 'mob_pebble_beetle_sheet_json',
+    animPrefix: 'pebble_beetle',
+  },
 ];
 
 /**
@@ -212,6 +236,22 @@ export const MOB_ANIM_SETS: Record<string, MobAnimSet> = {
     move: 'Slither',
     attack: 'Ground Slam',
     hurt: 'Hurt',
+  },
+  // New sheets have no Hurt clip; hits show damage and knockback only.
+  dew_slime: {
+    idle: 'Idle',
+    move: 'Hop',
+    attack: 'Gel Bump',
+  },
+  dandy_puff: {
+    idle: 'Idle',
+    move: 'Hop',
+    attack: 'Leaf Slap',
+  },
+  pebble_beetle: {
+    idle: 'Idle',
+    move: 'Hop',
+    attack: 'Horn Butt',
   },
 };
 

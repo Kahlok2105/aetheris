@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIVE_CLASS_SKILLS } from '../data/skills';
 import { ITEM_DEFINITIONS } from '../data/items';
-import { IDLE_ZONES, MAP_DEFINITIONS, MONSTER_DEFINITIONS } from '../data/maps';
+import { IDLE_ZONES, MAP_DEFINITIONS } from '../data/maps';
+import { MONSTER_DEFINITIONS } from '../data/mobs';
 import { ALL_EQUIP_SLOTS, M1_ACTIVE_EQUIP_SLOTS } from '../models/types';
 import {
   createCharacter,
@@ -664,8 +665,9 @@ describe('mob roster wiring', () => {
     expect(elite.isMiniboss).toBe(true);
     expect(elite.elite).toBe(true);
     expect(elite.sheetId).toBe('spore_mushroom');
-    expect(elite.displayScale).toBeGreaterThanOrEqual(1.5);
-    expect(elite.displayScale).toBeLessThanOrEqual(1.8);
+    expect(elite.displayScale).toBeGreaterThanOrEqual(2);
+    expect(elite.displayScale).toBeLessThanOrEqual(3);
+    expect(MONSTER_DEFINITIONS.moss_slime_king.displayScale).toBe(1.25);
     expect(elite.maxHp).toBeGreaterThan(MONSTER_DEFINITIONS.spore_mushroom.maxHp);
     expect(elite.attack).toBeGreaterThan(MONSTER_DEFINITIONS.spore_mushroom.attack);
 
@@ -675,5 +677,19 @@ describe('mob roster wiring', () => {
 
     expect(MONSTER_DEFINITIONS.moss_slime_king.isBoss).toBe(true);
     expect(MONSTER_DEFINITIONS.slime_king).toBeUndefined();
+  });
+
+  it('defines Dew Slime, Dandy Puff, and Pebble Beetle ready for spawning', () => {
+    for (const id of ['dew_slime', 'dandy_puff', 'pebble_beetle']) {
+      const def = MONSTER_DEFINITIONS[id];
+      expect(def).toBeDefined();
+      expect(def.id).toBe(id);
+      expect(def.sheetId).toBeUndefined();
+      expect(def.maxHp).toBeGreaterThan(0);
+      expect(def.attack).toBeGreaterThan(0);
+      expect(
+        def.dropTable.every((d) => Boolean(ITEM_DEFINITIONS[d.itemId]))
+      ).toBe(true);
+    }
   });
 });
