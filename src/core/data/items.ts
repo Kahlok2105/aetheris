@@ -436,6 +436,7 @@ export const ITEM_DEFINITIONS: Record<string, ItemDefinition> = {
     category: 'equipment',
     rarity: 'common',
     slot: 'offhand',
+    offhandTag: 'shield',
     visualKey: 'oak-buckler',
     tradable: true,
     description: 'A light round shield for the off hand.',

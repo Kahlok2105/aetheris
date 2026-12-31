@@ -24,7 +24,9 @@ import {
   equipConsumableToHotbar,
   equipItemFromBag,
   getBagItemCountByDefId,
+  MAX_STACK_SIZE,
   sellBagItem,
+  withdrawBankItemToBag,
   transferBagItemToBank,
   unequipSlotToBag,
 } from '../systems/inventory';
@@ -299,6 +301,57 @@ describe('Core RPG & Combat Systems (M0/M1)', () => {
     expect(dropBagItem(hero, droppable.uid).ok).toBe(true);
     expect(hero.bag.some((i) => i.uid === droppable.uid)).toBe(false);
     expect(account.gold).toBe(goldBeforeDrop);
+  });
+
+  it('stacks loot and consumables up to 1000 and keeps equipment unique', () => {
+    const account = createInitialAccount(2500);
+    const hero = account.characters[0];
+    resetFromTutorial(hero);
+    hero.bag = [];
+
+    expect(MAX_STACK_SIZE).toBe(1000);
+
+    // Materials and consumables merge into one stack per definition.
+    expect(addItemToBag(hero, createItemInstance('mat_slime_gel', 1, 1))).toBe(true);
+    expect(addItemToBag(hero, createItemInstance('mat_slime_gel', 2, 2))).toBe(true);
+    expect(hero.bag).toHaveLength(1);
+    expect(getBagItemCountByDefId(hero, 'mat_slime_gel')).toBe(3);
+    expect(hero.bag[0].quantity).toBe(3);
+
+    expect(addItemToBag(hero, createItemInstance('con_scroll_weapon', 3, 4))).toBe(true);
+    expect(addItemToBag(hero, createItemInstance('con_scroll_weapon', 4, 1))).toBe(true);
+    expect(getBagItemCountByDefId(hero, 'con_scroll_weapon')).toBe(5);
+
+    // Overflow past 1000 spills into a second stack.
+    expect(addItemToBag(hero, createItemInstance('con_hp_potion_s', 5, 600))).toBe(true);
+    expect(addItemToBag(hero, createItemInstance('con_hp_potion_s', 6, 600))).toBe(true);
+    const potionStacks = hero.bag.filter((i) => i.defId === 'con_hp_potion_s');
+    expect(potionStacks).toHaveLength(2);
+    expect(potionStacks.map((i) => i.quantity)).toEqual([1000, 200]);
+
+    // Equipment never merges: two identical caps occupy two slots.
+    expect(addItemToBag(hero, createItemInstance('eq_leather_cap', 7))).toBe(true);
+    expect(addItemToBag(hero, createItemInstance('eq_leather_cap', 8))).toBe(true);
+    expect(hero.bag.filter((i) => i.defId === 'eq_leather_cap')).toHaveLength(2);
+    expect(hero.bag.filter((i) => i.defId === 'eq_leather_cap')[0].quantity).toBeUndefined();
+
+    // Bank deposit and withdraw merge stacks the same way.
+    const matStack = hero.bag.find((i) => i.defId === 'mat_slime_gel')!;
+    expect(transferBagItemToBank(account, hero, matStack.uid).ok).toBe(true);
+    expect(account.bankItems).toHaveLength(1);
+    expect(account.bankItems[0].quantity).toBe(3);
+    expect(withdrawBankItemToBag(account, hero, account.bankItems[0].uid).ok).toBe(true);
+    expect(getBagItemCountByDefId(hero, 'mat_slime_gel')).toBe(3);
+
+    // Legacy saves with split material entries merge on load.
+    const raw = JSON.parse(serializeAccount(account));
+    raw.characters[0].bag = [
+      { uid: 'm1', defId: 'mat_copper_ore', tradable: true, updatedAtMs: 1, quantity: 4 },
+      { uid: 'm2', defId: 'mat_copper_ore', tradable: true, updatedAtMs: 2 },
+    ];
+    const loaded = deserializeAccount(JSON.stringify(raw));
+    expect(loaded?.characters[0].bag).toHaveLength(1);
+    expect(loaded?.characters[0].bag[0].quantity).toBe(5);
   });
 
   it('progresses through the Town Guide quest chain and verifies Shattered Hollow Lv.10 map', () => {

@@ -131,9 +131,11 @@ export function App({ bridge }: AppProps) {
     const el = footerRef.current;
     if (!el || typeof document === 'undefined') return;
 
+    let lastFooterHeight = 0;
     const updateFooterHeight = () => {
       const h = Math.ceil(el.getBoundingClientRect().height);
-      if (h > 0) {
+      if (h > 0 && h !== lastFooterHeight) {
+        lastFooterHeight = h;
         document.documentElement.style.setProperty('--hud-footer-height', `${h}px`);
         window.dispatchEvent(new Event('resize'));
       }

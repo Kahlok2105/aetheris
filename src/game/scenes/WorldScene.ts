@@ -10,6 +10,7 @@ import { MONSTER_DEFINITIONS, type MonsterDef } from '../../core/data/mobs';
 import {
   MAP_DEFINITIONS,
   type MapDefinition,
+  type PlatformDef,
 } from '../../core/data/maps';
 import type { ActionResult, SkillDefinition } from '../../core/models/types';
 import type { GameStore } from '../../core/store/gameStore';
@@ -28,6 +29,12 @@ import {
 } from '../../core/systems/inventory';
 import { rollDropTable } from '../../core/systems/loot';
 import { grantCharacterXp, resetFromTutorial } from '../../core/systems/progression';
+import {
+  getSkillAttackPower,
+  getSkillDamageMultiplierAtRank,
+  getSkillRequirementReason,
+  selectSkillTargets,
+} from '../../core/systems/skillEffects';
 import {
   getAvailableQuestsForNpc,
   getTurnInQuestsForNpc,
@@ -103,6 +110,8 @@ const DROP_POP_UP_MS = 180;
 const DROP_POP_DOWN_MS = 280;
 const DROP_FULL_COOLDOWN_SEC = 1.2;
 const DROP_FADE_MS = 160;
+// Extra drawn area past the map edges, so camera shake never shows empty canvas.
+const MAP_EDGE_BACKDROP_MARGIN_PX = 96;
 
 const DROP_RARITY_COLORS: Record<string, number> = {
   common: 0x94a3b8,
@@ -149,6 +158,11 @@ interface LiveMonster {
   visualHeight: number;
   /** Per-cast Spore Puff guard: a cast can damage the player only once. */
   sporePuffHit: boolean;
+  /** Stun: rooted and unable to act while above 0. */
+  stunTimer: number;
+  /** Slow: movement speed is multiplied by (1 - slowPercent) while above 0. */
+  slowTimer: number;
+  slowPercent: number;
   /** Seconds an action clip (hurt, attack, puff recovery) owns the sprite. */
   animLockTimer: number;
   dead: boolean;
@@ -198,6 +212,9 @@ export class WorldScene extends Phaser.Scene {
   };
   private playerIdleTween?: Phaser.Tweens.Tween;
   private townBgTile?: Phaser.GameObjects.TileSprite;
+  private backdropGfx?: Phaser.GameObjects.Graphics;
+  private groundGfx?: Phaser.GameObjects.Graphics;
+  private groundPlatform?: PlatformDef;
   private spriteBottomPadCache = new Map<string, number>();
   private platforms!: Phaser.Physics.Arcade.StaticGroup;
   private monsters: LiveMonster[] = [];
@@ -233,6 +250,8 @@ export class WorldScene extends Phaser.Scene {
   private jumpBufferTimer = 0;
   private coyoteTimer = 0;
   private invulnTimer = 0;
+  private guardTimerSec = 0;
+  private guardDamageReduction = 0;
   private mpRegenTimer = 0;
   private portalCooldown = 0;
   private lastCharacterId = '';
@@ -563,7 +582,131 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private handleResize(gameSize?: Phaser.Structs.Size): void {
+    const dpr = getRenderPixelRatio();
+    const cam = this.cameras.main;
+    if (cam.zoom !== dpr) cam.setZoom(dpr);
     this.layoutTownBackground(gameSize?.width, gameSize?.height);
+    this.layoutMapBackdrop(gameSize?.width, gameSize?.height);
+  }
+
+  /**
+   * Redraws the sky and ground so they fill the whole visible area, even when
+   * the viewport is larger than the map. The play area and the camera bounds
+   * stay at the map size; only the drawn backdrop grows.
+   */
+  private layoutMapBackdrop(
+    canvasWidth?: number,
+    canvasHeight?: number
+  ): void {
+    if (!this.currentMap) return;
+    const map = this.currentMap;
+    const cam = this.cameras.main;
+    const zoom = cam.zoom || 1;
+    const camW = canvasWidth ?? cam.width;
+    const camH = canvasHeight ?? cam.height;
+    const viewW = camW / zoom;
+    const viewH = camH / zoom;
+    // With camera bounds on the map, extra viewport space shows past the map
+    // right and bottom edges. Extend all sides by a small shake margin.
+    const left = MAP_EDGE_BACKDROP_MARGIN_PX;
+    const top = MAP_EDGE_BACKDROP_MARGIN_PX;
+    const right = Math.max(0, viewW - map.width) + MAP_EDGE_BACKDROP_MARGIN_PX;
+    const bottom =
+      Math.max(0, viewH - map.height) + MAP_EDGE_BACKDROP_MARGIN_PX;
+    this.drawMapSky(left, top, right, bottom);
+    this.drawMapGround(left, top, right, bottom);
+  }
+
+  private drawMapSky(
+    left: number,
+    top: number,
+    right: number,
+    bottom: number
+  ): void {
+    const bg = this.backdropGfx;
+    if (!bg || !bg.scene) return;
+    const map = this.currentMap;
+    const fullW = map.width + left + right;
+    const topCol = Phaser.Display.Color.HexStringToColor(map.skyTopHex).color;
+    const botCol = Phaser.Display.Color.HexStringToColor(map.skyBottomHex).color;
+
+    bg.clear();
+    // Keep the vertical gradient over the map height so in-map colors match.
+    bg.fillGradientStyle(topCol, topCol, botCol, botCol, 1);
+    bg.fillRect(-left, 0, fullW, map.height);
+    bg.fillStyle(topCol, 1);
+    bg.fillRect(-left, -top, fullW, top);
+    bg.fillStyle(botCol, 1);
+    bg.fillRect(-left, map.height, fullW, bottom);
+
+    // Distant silhouettes repeat at the same 260px step past the map edges.
+    bg.fillStyle(0x0f172a, 0.25);
+    const startX = -Math.ceil(left / 260) * 260;
+    for (let x = startX; x < map.width + right; x += 260) {
+      bg.fillTriangle(
+        x,
+        map.height,
+        x + 140,
+        map.height - 220,
+        x + 300,
+        map.height
+      );
+    }
+  }
+
+  private drawMapGround(
+    left: number,
+    _top: number,
+    right: number,
+    bottom: number
+  ): void {
+    const g = this.groundGfx;
+    const p = this.groundPlatform;
+    if (!g || !g.scene || !p) return;
+    const map = this.currentMap;
+    const isTown = map.id === 'town_maple_grove';
+    const x0 = p.x - left;
+    const x1 = p.x + p.width + right;
+    const y0 = p.y;
+    const y1 = map.height + bottom;
+    const w = x1 - x0;
+    const h = y1 - y0;
+    const seamStartX = p.x + 48 - Math.ceil(left / 64) * 64;
+
+    g.clear();
+    if (isTown) {
+      const grassHeight = Math.min(16, h);
+      g.fillStyle(0x4d3f33, 1);
+      g.fillRect(x0, y0, w, h);
+      g.fillStyle(0x6e8b4a, 1);
+      g.fillRect(x0, y0, w, grassHeight);
+      g.fillStyle(0x231f1a, 1);
+      g.fillRect(x0, y0, w, 2);
+      if (h > grassHeight + 2) {
+        g.fillStyle(0x3a2f26, 0.75);
+        g.fillRect(x0, y0 + grassHeight, w, 3);
+        g.lineStyle(1, 0x382d24, 0.45);
+        for (let sx = seamStartX; sx < x1; sx += 64) {
+          g.lineBetween(sx, y0 + grassHeight + 3, sx, y1);
+        }
+        for (let sy = y0 + grassHeight + 28; sy < y1; sy += 28) {
+          g.lineBetween(x0, sy, x1, sy);
+        }
+      }
+    } else {
+      g.fillStyle(0x334155, 1);
+      g.fillRect(x0, y0, w, h);
+      g.fillStyle(0x475569, 1);
+      g.fillRect(x0, y0, w, 4);
+      if (h > 24) {
+        g.fillStyle(0x1e293b, 0.55);
+        g.fillRect(x0, y0 + 22, w, y1 - (y0 + 22));
+        g.lineStyle(1, 0x475569, 0.25);
+        for (let sx = seamStartX; sx < x1; sx += 64) {
+          g.lineBetween(sx, y0 + 22, sx, y1);
+        }
+      }
+    }
   }
 
   private layoutTownBackground(canvasWidth?: number, canvasHeight?: number): void {
@@ -642,6 +785,9 @@ export class WorldScene extends Phaser.Scene {
     this.clearGroundDrops();
     this.children.removeAll(true);
     this.townBgTile = undefined;
+    this.backdropGfx = undefined;
+    this.groundGfx = undefined;
+    this.groundPlatform = undefined;
     this.monsters = [];
     this.liveNpcs = [];
     this.activeInteractingNpcId = null;
@@ -666,16 +812,7 @@ export class WorldScene extends Phaser.Scene {
         .setDepth(-10);
       this.layoutTownBackground();
     } else {
-      const bg = this.add.graphics();
-      const topCol = Phaser.Display.Color.HexStringToColor(map.skyTopHex).color;
-      const botCol = Phaser.Display.Color.HexStringToColor(map.skyBottomHex).color;
-      bg.fillGradientStyle(topCol, topCol, botCol, botCol, 1);
-      bg.fillRect(0, 0, map.width, map.height);
-
-      bg.fillStyle(0x0f172a, 0.25);
-      for (let x = 0; x < map.width; x += 260) {
-        bg.fillTriangle(x, map.height, x + 140, map.height - 220, x + 300, map.height);
-      }
+      this.backdropGfx = this.add.graphics().setDepth(-10);
     }
 
     // Platforms
@@ -683,8 +820,7 @@ export class WorldScene extends Phaser.Scene {
     const isTown = map.id === 'town_maple_grove';
     for (const p of map.platforms) {
       const platHeight = p.oneWay ? 20 : Math.max(20, map.height - p.y);
-      const isTownGround = isTown && !p.oneWay;
-      const platColor = p.oneWay ? 0x92400e : isTownGround ? 0x4d3f33 : 0x334155;
+      const platColor = p.oneWay ? 0x92400e : isTown ? 0x4d3f33 : 0x334155;
       const rect = this.add.rectangle(
         p.x + p.width / 2,
         p.y + platHeight / 2,
@@ -693,39 +829,14 @@ export class WorldScene extends Phaser.Scene {
         platColor
       );
 
-      if (isTownGround) {
-        const grassHeight = Math.min(16, platHeight);
-        const groundGfx = this.add.graphics();
-        // Muted sage-olive top grass lip
-        groundGfx.fillStyle(0x6e8b4a, 1);
-        groundGfx.fillRect(p.x, p.y, p.width, grassHeight);
-        // Subtle grass underside shadow & crisp dark-espresso top edge
-        groundGfx.fillStyle(0x231f1a, 1);
-        groundGfx.fillRect(p.x, p.y, p.width, 2);
-        if (platHeight > grassHeight + 2) {
-          groundGfx.fillStyle(0x3a2f26, 0.75);
-          groundGfx.fillRect(p.x, p.y + grassHeight, p.width, 3);
-          // Subtle recessed soil seams
-          groundGfx.lineStyle(1, 0x382d24, 0.45);
-          for (let sx = p.x + 48; sx < p.x + p.width; sx += 64) {
-            groundGfx.lineBetween(sx, p.y + grassHeight + 3, sx, p.y + platHeight);
-          }
-          for (let sy = p.y + grassHeight + 28; sy < p.y + platHeight; sy += 28) {
-            groundGfx.lineBetween(p.x, sy, p.x + p.width, sy);
-          }
-        }
+      if (p.oneWay) {
+        this.add.rectangle(p.x + p.width / 2, p.y + 2, p.width, 4, 0xd97706);
       } else {
-        const trimColor = p.oneWay ? 0xd97706 : 0x475569;
-        if (!p.oneWay && platHeight > 24) {
-          const sub = this.add.graphics();
-          sub.fillStyle(0x1e293b, 0.55);
-          sub.fillRect(p.x, p.y + 22, p.width, platHeight - 22);
-          sub.lineStyle(1, 0x475569, 0.25);
-          for (let sx = p.x + 48; sx < p.x + p.width; sx += 64) {
-            sub.lineBetween(sx, p.y + 22, sx, p.y + platHeight);
-          }
-        }
-        this.add.rectangle(p.x + p.width / 2, p.y + 2, p.width, 4, trimColor);
+        // Ground visuals are drawn by drawMapGround() so they can extend past
+        // the map edges when the viewport is bigger than the map.
+        rect.setVisible(false);
+        this.groundPlatform = p;
+        this.groundGfx = this.add.graphics().setDepth(-5);
       }
 
       this.physics.add.existing(rect, true);
@@ -734,6 +845,8 @@ export class WorldScene extends Phaser.Scene {
       rect.setData('oneWay', p.oneWay);
       this.platforms.add(rect);
     }
+
+    this.layoutMapBackdrop();
 
     // Ladders
     for (const l of map.ladders) {
@@ -1256,6 +1369,9 @@ export class WorldScene extends Phaser.Scene {
       baseScale,
       visualHeight,
       sporePuffHit: false,
+      stunTimer: 0,
+      slowTimer: 0,
+      slowPercent: 0,
       animLockTimer: 0,
       dead: false,
       respawnTimer: 0,
@@ -1274,6 +1390,18 @@ export class WorldScene extends Phaser.Scene {
 
     if (this.dropThroughTimer > 0) this.dropThroughTimer -= dt;
     if (this.invulnTimer > 0) this.invulnTimer -= dt;
+    if (this.guardTimerSec > 0) {
+      this.guardTimerSec = Math.max(0, this.guardTimerSec - dt);
+      if (this.guardTimerSec <= 0) {
+        this.guardDamageReduction = 0;
+        this.spawnFloatingText(
+          this.player.x,
+          this.player.y - 46,
+          'Iron Guard ended',
+          '#fde68a'
+        );
+      }
+    }
     if (this.jumpBufferTimer > 0) this.jumpBufferTimer -= dt;
     if (this.portalCooldown > 0) this.portalCooldown -= dt;
     if (this.dashTimerSec > 0) {
@@ -1818,6 +1946,10 @@ export class WorldScene extends Phaser.Scene {
       if (char.mp < sk.mpCost) {
         return { ok: false, reason: `Not enough MP for ${sk.name} (${sk.mpCost} MP).` };
       }
+      const requirement = getSkillRequirementReason(char, sk);
+      if (requirement) {
+        return { ok: false, reason: `${sk.name} ${requirement.toLowerCase()}.` };
+      }
       this.combatFsm.queueSkill(sk);
       return { ok: true };
     }
@@ -1907,6 +2039,34 @@ export class WorldScene extends Phaser.Scene {
     const isBackflip =
       skill.id === 'backflip' || (dashDistancePx ?? 0) < 0;
 
+    if (skill.kind === 'buff') {
+      this.cancelWeaponAction();
+      this.guardTimerSec = skill.durationSec ?? 4.0;
+      this.guardDamageReduction = skill.damageReduction ?? 0;
+      const aura = this.add.circle(
+        this.player.x,
+        this.player.y,
+        34,
+        0xfde68a,
+        0.3
+      );
+      aura.setStrokeStyle(3, 0xfef08a);
+      this.tweens.add({
+        targets: aura,
+        scale: 1.5,
+        alpha: 0,
+        duration: 420,
+        onComplete: () => aura.destroy(),
+      });
+      this.spawnFloatingText(
+        this.player.x,
+        this.player.y - 36,
+        `${skill.name} -${Math.round(this.guardDamageReduction * 100)}% DMG`,
+        '#fde68a'
+      );
+      return;
+    }
+
     if (skill.type === 'mobility') {
       this.cancelWeaponAction();
       if (!isBackflip) {
@@ -1959,6 +2119,28 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
 
+    // Active skill with a forward lunge (for example Shield Bash).
+    // Keep the cast spot: the lunge can carry the player past the target, so
+    // the impact must be measured from where the cast started.
+    let castOrigin: { x: number; y: number; facing: number } | undefined;
+    if ((dashDistancePx ?? 0) > 0) {
+      castOrigin = {
+        x: this.player.x,
+        y: this.player.y,
+        facing: this.facing,
+      };
+      const body = this.player.body as Phaser.Physics.Arcade.Body;
+      const facingDir: 1 | -1 = this.facing < 0 ? -1 : 1;
+      this.isClimbing = false;
+      this.backflipTimerSec = 0;
+      this.dashTimerSec = 0.12;
+      this.dashDir = facingDir;
+      this.dashSpeed = Math.abs(dashDistancePx ?? 0) / this.dashTimerSec;
+      body.setAllowGravity(false);
+      body.setVelocityX(this.dashDir * this.dashSpeed);
+      body.setVelocityY(0);
+    }
+
     // Non-mobility skills: swing now, then apply the hit on the contact frame.
     // Cooldown/MP stay owned by CombatStateMachine; only the hit is delayed.
     const profile = getWeaponAttackProfile(
@@ -1968,13 +2150,14 @@ export class WorldScene extends Phaser.Scene {
     this.beginWeaponAttack(profile);
     this.pendingSkillImpact = this.time.delayedCall(profile.hitMs, () => {
       this.pendingSkillImpact = undefined;
-      this.applySkillImpact(skill, profile);
+      this.applySkillImpact(skill, profile, castOrigin);
     });
   }
 
   private applySkillImpact(
     skill: SkillDefinition,
-    profile: WeaponAttackTiming
+    profile: WeaponAttackTiming,
+    castOrigin?: { x: number; y: number; facing: number }
   ): void {
     if (!this.player || !this.player.scene) return;
     const char = this.store.getActiveCharacter();
@@ -1998,33 +2181,6 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
 
-    if (profile.impact === 'projectile') {
-      let targetX = this.player.x + this.facing * Math.min(skill.rangePx, 220);
-      let targetY = this.player.y - 12;
-      let bestDist = skill.rangePx;
-      for (const m of this.monsters) {
-        if (m.dead) continue;
-        const d = Phaser.Math.Distance.Between(
-          this.player.x,
-          this.player.y,
-          m.sprite.x,
-          m.sprite.y
-        );
-        if (d <= bestDist) {
-          bestDist = d;
-          targetX = m.sprite.x;
-          targetY = m.sprite.y - 12;
-        }
-      }
-      this.spawnProjectileVisual(
-        this.player.x,
-        this.player.y - 18,
-        targetX,
-        targetY,
-        profile.kind
-      );
-    }
-
     if (skill.damageMultiplier > 0) {
       const ring = this.add.circle(
         this.player.x + this.facing * 35,
@@ -2041,19 +2197,82 @@ export class WorldScene extends Phaser.Scene {
         onComplete: () => ring.destroy(),
       });
 
+      const stats = computeCharacterStats(char);
       const rank = char.skillRanks[skill.id] ?? 1;
-      const rankBonus = 1 + (rank - 1) * 0.12;
-      for (const m of this.monsters) {
-        if (m.dead) continue;
-        const d = Phaser.Math.Distance.Between(
-          this.player.x,
-          this.player.y,
-          m.sprite.x,
-          m.sprite.y
-        );
-        if (d <= skill.rangePx) {
-          this.damageMonster(m, skill.damageMultiplier * rankBonus, skill.knockbackPx);
-        }
+      const rankDamageMultiplier = getSkillDamageMultiplierAtRank(skill, rank);
+      const attackPower = getSkillAttackPower(stats, skill);
+      const hits = Math.max(1, skill.hits ?? 1);
+
+      for (let hitIndex = 0; hitIndex < hits; hitIndex++) {
+        const applyHit = () => {
+          if (!this.player || !this.player.scene) return;
+          const origin = castOrigin ?? {
+            x: this.player.x,
+            y: this.player.y,
+            facing: this.facing,
+          };
+          if (profile.impact === 'projectile') {
+            let targetX =
+              origin.x +
+              origin.facing *
+                (skill.piercing ? skill.rangePx : Math.min(skill.rangePx, 220));
+            let targetY = origin.y - 12;
+            // A piercing shot flies the full lane; other shots aim at the nearest mob.
+            if (!skill.piercing) {
+              let bestDist = skill.rangePx;
+              for (const m of this.monsters) {
+                if (m.dead) continue;
+                const d = Phaser.Math.Distance.Between(
+                  origin.x,
+                  origin.y,
+                  m.sprite.x,
+                  m.sprite.y
+                );
+                if (d <= bestDist) {
+                  bestDist = d;
+                  targetX = m.sprite.x;
+                  targetY = m.sprite.y - 12;
+                }
+              }
+            }
+            this.spawnProjectileVisual(
+              origin.x,
+              origin.y - 18,
+              targetX,
+              targetY,
+              profile.kind
+            );
+          }
+          const targets = selectSkillTargets({
+            skill,
+            casterX: origin.x,
+            casterY: origin.y,
+            facing: origin.facing,
+            targets: this.monsters.map((mon) => ({
+              id: mon.id,
+              x: mon.sprite.x,
+              y: mon.sprite.y,
+              dead: mon.dead,
+            })),
+          });
+          for (const t of targets) {
+            const m = this.monsters.find((mon) => mon.id === t.id);
+            if (!m || m.dead) continue;
+            this.damageMonster(
+              m,
+              rankDamageMultiplier,
+              skill.knockbackPx,
+              {
+                attackPower,
+                stunSec: skill.stunSec,
+                slowPercent: skill.slowPercent,
+                slowDurationSec: skill.slowDurationSec,
+              }
+            );
+          }
+        };
+        if (hitIndex === 0) applyHit();
+        else this.time.delayedCall(hitIndex * 90, applyHit);
       }
     }
   }
@@ -2061,12 +2280,18 @@ export class WorldScene extends Phaser.Scene {
   private damageMonster(
     m: LiveMonster,
     multiplier: number,
-    knockbackPx: number
+    knockbackPx: number,
+    options?: {
+      attackPower?: number;
+      stunSec?: number;
+      slowPercent?: number;
+      slowDurationSec?: number;
+    }
   ): void {
     const char = this.store.getActiveCharacter();
     const stats = computeCharacterStats(char);
     const hit = calculateDamage(
-      stats.attack,
+      options?.attackPower ?? stats.attack,
       multiplier,
       m.def.defense,
       stats.critChance,
@@ -2092,6 +2317,35 @@ export class WorldScene extends Phaser.Scene {
       hit.isCrit ? '#fbbf24' : '#ffffff'
     );
 
+    if (m.hp > 0) {
+      if (options?.stunSec && options.stunSec > 0) {
+        m.stunTimer = Math.max(m.stunTimer, options.stunSec);
+        this.clearMobTelegraph(m);
+        if (m.ai.state === 'telegraph') {
+          m.ai.state = 'chase';
+          m.ai.stateTimer = 0;
+        }
+        m.ai.vx = 0;
+        this.spawnFloatingText(
+          m.sprite.x,
+          m.sprite.y - m.visualHeight - 34,
+          'STUNNED',
+          '#fef08a'
+        );
+      }
+      if (options?.slowPercent && options.slowPercent > 0) {
+        m.slowPercent = Math.max(m.slowPercent, options.slowPercent);
+        m.slowTimer = Math.max(m.slowTimer, options.slowDurationSec ?? 0);
+        this.spawnFloatingText(
+          m.sprite.x,
+          m.sprite.y - m.visualHeight - 34,
+          'SLOWED',
+          '#93c5fd'
+        );
+      }
+      this.applyMobStatusTint(m);
+    }
+
     if (m.hp > 0 && m.ai.state !== 'telegraph') {
       const animSet = getMobAnimSet(m.sheetId);
       if (animSet.hurt) {
@@ -2102,6 +2356,32 @@ export class WorldScene extends Phaser.Scene {
 
     if (m.hp <= 0) {
       this.handleMonsterDeath(m);
+    }
+  }
+
+  private clearMobTelegraph(m: LiveMonster): void {
+    if (m.telegraphCircle) {
+      this.tweens.killTweensOf(m.telegraphCircle);
+      m.telegraphCircle.destroy();
+      m.telegraphCircle = undefined;
+    }
+    if (m.telegraphZone) {
+      this.tweens.killTweensOf(m.telegraphZone);
+      m.telegraphZone.destroy();
+      m.telegraphZone = undefined;
+    }
+  }
+
+  /** Tint shows the strongest active status effect; elite tint returns after it ends. */
+  private applyMobStatusTint(m: LiveMonster): void {
+    if (m.stunTimer > 0) {
+      m.sprite.setTint(0xfef08a);
+    } else if (m.slowTimer > 0) {
+      m.sprite.setTint(0x93c5fd);
+    } else if (m.def.elite) {
+      m.sprite.setTint(0xd9f99d);
+    } else {
+      m.sprite.clearTint();
     }
   }
 
@@ -2314,6 +2594,10 @@ export class WorldScene extends Phaser.Scene {
           m.sprite.setVisible(true);
           m.animLockTimer = 0;
           m.sporePuffHit = false;
+          m.stunTimer = 0;
+          m.slowTimer = 0;
+          m.slowPercent = 0;
+          this.applyMobStatusTint(m);
           this.playMobAnimation(m, getMobAnimSet(m.sheetId).idle, true);
           (m.sprite.body as Phaser.Physics.Arcade.Body).enable = true;
           m.hpBarBg.setVisible(true);
@@ -2329,6 +2613,24 @@ export class WorldScene extends Phaser.Scene {
       const mBody = m.sprite.body as Phaser.Physics.Arcade.Body;
       const isGroundSlamBoss = m.def.id === 'moss_golem';
       const isSporeElite = m.def.id === 'spore_mushroom_elite';
+
+      // Stunned mobs stay rooted and cannot move, wind up, or hit.
+      if (m.stunTimer > 0) {
+        m.stunTimer = Math.max(0, m.stunTimer - dt);
+        mBody.setVelocityX(0);
+        if (m.stunTimer <= 0) {
+          this.applyMobStatusTint(m);
+        }
+        continue;
+      }
+      if (m.slowTimer > 0) {
+        m.slowTimer = Math.max(0, m.slowTimer - dt);
+        if (m.slowTimer <= 0) {
+          m.slowPercent = 0;
+          this.applyMobStatusTint(m);
+        }
+      }
+
       if (m.animLockTimer > 0) {
         m.animLockTimer = Math.max(0, m.animLockTimer - dt);
       }
@@ -2338,7 +2640,9 @@ export class WorldScene extends Phaser.Scene {
         enemyY: m.sprite.y,
         playerX: this.player.x,
         playerY: this.player.y,
-        moveSpeed: m.def.moveSpeed,
+        moveSpeed:
+          m.def.moveSpeed *
+          (m.slowTimer > 0 ? 1 - m.slowPercent : 1),
         spawnX: m.spawnX,
         patrolRadius: m.patrolRadius,
         minX: bounds.minX,
@@ -2601,15 +2905,26 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     const hit = calculateDamage(rawAtk, 1.0, defense, 0, 1.5, 0.99);
-    char.hp = Math.max(0, char.hp - hit.damage);
+    const guarded = this.guardTimerSec > 0 && this.guardDamageReduction > 0;
+    const damage = guarded
+      ? Math.max(1, Math.round(hit.damage * (1 - this.guardDamageReduction)))
+      : hit.damage;
+    char.hp = Math.max(0, char.hp - damage);
     this.invulnTimer = 0.6;
     this.resetMobilityState();
     this.combatFsm.applyHitstun(0.2);
     this.triggerPlayerOneShot('player_hurt');
-    this.spawnFloatingText(this.player.x, this.player.y - 30, `-${hit.damage}`, '#f87171');
+    this.spawnFloatingText(
+      this.player.x,
+      this.player.y - 30,
+      guarded ? `-${damage} GUARD` : `-${damage}`,
+      '#f87171'
+    );
 
     if (char.hp <= 0) {
       char.hp = maxHp;
+      this.guardTimerSec = 0;
+      this.guardDamageReduction = 0;
       this.spawnFloatingText(this.player.x, this.player.y - 46, 'Recovered at Spawn!', '#fca5a5');
       this.player.setPosition(
         this.currentMap.defaultSpawn.x,

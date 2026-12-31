@@ -13,7 +13,7 @@ export function createPhaserGame(
   store: GameStore
 ): PhaserAppHandle {
   const worldScene = new WorldScene();
-  const dpr = getRenderPixelRatio();
+  let dpr = getRenderPixelRatio();
   const parent =
     typeof document === 'undefined' ? null : document.getElementById(parentId);
 
@@ -63,6 +63,11 @@ export function createPhaserGame(
   const applySize = () => {
     const { width, height } = measure();
     if (width <= 0 || height <= 0) return;
+    const nextDpr = getRenderPixelRatio();
+    if (nextDpr !== dpr) {
+      dpr = nextDpr;
+      game.scale.setZoom(1 / dpr);
+    }
     const backingWidth = Math.max(1, Math.round(width * dpr));
     const backingHeight = Math.max(1, Math.round(height * dpr));
     if (
@@ -73,11 +78,26 @@ export function createPhaserGame(
     }
   };
 
+  // Resize bursts (window drag, maximize, footer height change) can fire many
+  // events in one frame. Rebuild the canvas once per frame instead.
+  let resizeFrame: number | null = null;
+  const scheduleSize = () => {
+    if (resizeFrame !== null) return;
+    if (typeof requestAnimationFrame !== 'function') {
+      applySize();
+      return;
+    }
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = null;
+      applySize();
+    });
+  };
+
   if (typeof window !== 'undefined') {
-    window.addEventListener('resize', applySize);
+    window.addEventListener('resize', scheduleSize);
   }
   if (typeof ResizeObserver !== 'undefined' && parent) {
-    const ro = new ResizeObserver(applySize);
+    const ro = new ResizeObserver(scheduleSize);
     ro.observe(parent);
   }
 

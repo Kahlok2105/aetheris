@@ -1,14 +1,19 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ITEM_DEFINITIONS } from '../../core/data/items';
 import type {
-  CombatStats,
+  CharacterState,
   EquipSlot,
   ItemDefinition,
   ItemInstance,
-  ItemRarity,
 } from '../../core/models/types';
 import { getItemQuantity } from '../../core/systems/inventory';
+import {
+  formatItemBonuses,
+  getItemGlyph,
+  RARITY_LABELS,
+} from '../itemDisplay';
 import { GameButton } from './GameButton';
+import { getCompareDef, ItemTooltipContent } from './ItemTooltip';
 
 export type ItemGridMode = 'equipment' | 'bank-bag' | 'bank-storage';
 
@@ -16,6 +21,7 @@ interface ItemGridProps {
   items: ItemInstance[];
   mode: ItemGridMode;
   equippedBySlot?: Partial<Record<EquipSlot, ItemInstance>>;
+  character?: Pick<CharacterState, 'level' | 'classNodeId'>;
   emptyText?: string;
   onEquip?: (item: ItemInstance, def: ItemDefinition) => void;
   onDrop?: (item: ItemInstance, def: ItemDefinition | undefined) => void;
@@ -23,120 +29,11 @@ interface ItemGridProps {
   onWithdraw?: (item: ItemInstance, def: ItemDefinition | undefined) => void;
 }
 
-const RARITY_LABELS: Record<ItemRarity, string> = {
-  common: 'Common',
-  uncommon: 'Uncommon',
-  rare: 'Rare',
-  epic: 'Epic',
-};
-
-const STAT_KEYS: Array<{
-  key: keyof CombatStats;
-  label: string;
-  percent?: boolean;
-}> = [
-  { key: 'attack', label: 'Atk' },
-  { key: 'defense', label: 'Def' },
-  { key: 'maxHp', label: 'HP' },
-  { key: 'maxMp', label: 'MP' },
-  { key: 'moveSpeed', label: 'Spd' },
-  { key: 'attackSpeed', label: 'Atk Spd', percent: true },
-  { key: 'critChance', label: 'Crit', percent: true },
-  { key: 'evasion', label: 'Eva', percent: true },
-  { key: 'jumpForce', label: 'Jump' },
-  { key: 'hpRegen', label: 'HP/s' },
-  { key: 'mpRegen', label: 'MP/s' },
-  { key: 'hpOnHit', label: 'HP on Hit' },
-  { key: 'knockbackResist', label: 'KB Res', percent: true },
-  { key: 'cooldownReduction', label: 'CDR', percent: true },
-];
-
-function formatPercentBonus(value: number): number {
-  return Number((value * 100).toFixed(1));
-}
-
-function formatItemBonuses(def: ItemDefinition | null | undefined): string {
-  if (!def?.statBonuses) return '';
-  const b = def.statBonuses;
-  const parts: string[] = [];
-  if (b.attack) parts.push(`+${b.attack} Atk`);
-  if (b.defense) parts.push(`+${b.defense} Def`);
-  if (b.maxHp) parts.push(`+${b.maxHp} HP`);
-  if (b.maxMp) parts.push(`+${b.maxMp} MP`);
-  if (b.moveSpeed) parts.push(`+${Math.round(b.moveSpeed)} Spd`);
-  if (b.attackSpeed) parts.push(`+${formatPercentBonus(b.attackSpeed)}% Atk Spd`);
-  if (b.critChance) parts.push(`+${formatPercentBonus(b.critChance)}% Crit`);
-  if (b.evasion) parts.push(`+${formatPercentBonus(b.evasion)}% Eva`);
-  if (b.jumpForce) parts.push(`+${Math.round(b.jumpForce)} Jump`);
-  if (b.hpRegen) parts.push(`+${b.hpRegen} HP/s`);
-  if (b.mpRegen) parts.push(`+${b.mpRegen} MP/s`);
-  if (b.hpOnHit) parts.push(`+${b.hpOnHit} HP on Hit`);
-  if (b.knockbackResist) {
-    parts.push(`+${formatPercentBonus(b.knockbackResist)}% KB Res`);
-  }
-  if (b.cooldownReduction) {
-    parts.push(`+${formatPercentBonus(b.cooldownReduction)}% CDR`);
-  }
-  return parts.join(', ');
-}
-
-function getEquipmentDeltas(
-  candidate: ItemDefinition,
-  equippedDef: ItemDefinition | null | undefined
-): Array<{ label: string; delta: number }> {
-  const deltas: Array<{ label: string; delta: number }> = [];
-  for (const { key, label, percent } of STAT_KEYS) {
-    const nextVal = candidate.statBonuses?.[key] ?? 0;
-    const prevVal = equippedDef?.statBonuses?.[key] ?? 0;
-    const diff = Math.round((nextVal - prevVal) * (percent ? 100 : 1));
-    if (diff !== 0) {
-      deltas.push({ label, delta: diff });
-    }
-  }
-  return deltas;
-}
-
-function getItemGlyph(def: ItemDefinition | undefined): string {
-  if (!def) return '◆';
-  if (def.category === 'equipment') {
-    switch (def.slot) {
-      case 'weapon':
-        return '⚔';
-      case 'offhand':
-        return '🛡';
-      case 'head':
-        return '⌃';
-      case 'top':
-        return '▣';
-      case 'bottoms':
-        return '▤';
-      case 'gloves':
-        return '🧤';
-      case 'shoes':
-        return '👢';
-      case 'cape':
-        return '▷';
-      case 'earrings':
-        return '◇';
-      case 'necklace':
-        return '◎';
-      case 'ring1':
-      case 'ring2':
-        return '○';
-      default:
-        return '⚔';
-    }
-  }
-  if (def.category === 'consumable') {
-    return def.consumableSubtype === 'scroll' ? '📜' : '🧪';
-  }
-  return '◆';
-}
-
 export function ItemGrid({
   items,
   mode,
   equippedBySlot,
+  character,
   emptyText = 'Empty',
   onEquip,
   onDrop,
@@ -242,17 +139,9 @@ export function ItemGrid({
         const isEquippable = def?.category === 'equipment' || isPotion;
         const isBlockedInBank = mode === 'bank-bag' && !item.tradable;
 
-        const equippedInSlot =
-          mode === 'equipment' && def?.slot && equippedBySlot
-            ? equippedBySlot[def.slot]
-            : undefined;
-        const equippedDef = equippedInSlot
-          ? ITEM_DEFINITIONS[equippedInSlot.defId]
-          : undefined;
-        const deltas =
-          mode === 'equipment' && def?.category === 'equipment'
-            ? getEquipmentDeltas(def, equippedDef)
-            : [];
+        const equippedDef = def
+          ? getCompareDef(def, equippedBySlot)
+          : null;
 
         const triggerPrimaryAction = () => {
           if (mode === 'bank-bag') {
@@ -270,6 +159,19 @@ export function ItemGrid({
             setActiveUid(null);
           }
         };
+
+        const hint =
+          mode === 'equipment'
+            ? def?.category === 'equipment'
+              ? 'Double-click to equip'
+              : isPotion
+                ? 'Equip to assign to the hotbar.'
+                : undefined
+            : mode === 'bank-bag'
+              ? item.tradable
+                ? 'Click to deposit'
+                : undefined
+              : 'Click to withdraw';
 
         const ariaLabel = `${def?.name ?? item.defId}${qty > 1 ? ` x${qty}` : ''}${
           def?.rarity ? ` (${RARITY_LABELS[def.rarity]})` : ''
@@ -324,6 +226,11 @@ export function ItemGrid({
                   setActiveUid((curr) => (curr === item.uid ? null : item.uid));
                 }
               }}
+              onDblClick={() => {
+                if (mode === 'equipment' && def && isEquippable) {
+                  triggerPrimaryAction();
+                }
+              }}
             >
               <span class="item-slot__glyph" aria-hidden="true">
                 {getItemGlyph(def)}
@@ -338,65 +245,31 @@ export function ItemGrid({
               )}
             </button>
 
-            {isActive && (
+            {isActive && def && (
               <div
                 ref={tooltipRef}
-                class="item-tooltip"
+                class={`item-tooltip item-tooltip--${def.rarity}`}
                 role="tooltip"
                 style={{
                   top: `${tooltipPos?.top ?? -9999}px`,
                   left: `${tooltipPos?.left ?? -9999}px`,
                 }}
               >
-                <div class="item-tooltip__head">
-                  <strong>
-                    {def?.name ?? item.defId}
-                    {qty > 1 ? ` x${qty}` : ''}
-                  </strong>
-                  {def?.rarity && (
-                    <span class={`rarity-pill rarity-pill--${def.rarity}`}>
-                      {RARITY_LABELS[def.rarity]}
-                    </span>
-                  )}
-                </div>
-
-                <div class="item-tooltip__tags">
-                  <span
-                    class={`tag ${item.tradable ? 'tag-tradable' : 'tag-bound'}`}
-                  >
-                    {item.tradable ? 'Tradable' : 'Untradable'}
-                  </span>
-                </div>
-
-                {bonusText && (
-                  <div class="item-tooltip__stats tabular-nums">{bonusText}</div>
-                )}
-
-                {deltas.length > 0 && (
-                  <div class="stat-delta-row tabular-nums">
-                    {deltas.map((d) => (
-                      <span
-                        key={d.label}
-                        class={`stat-delta ${
-                          d.delta > 0 ? 'stat-delta--pos' : 'stat-delta--neg'
-                        }`}
-                      >
-                        {d.delta > 0 ? `+${d.delta}` : d.delta} {d.label}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {isBlockedInBank && (
-                  <div class="item-tooltip__warn">
-                    Untradable items cannot enter the Account Bank.
-                  </div>
-                )}
-
-                <div class="item-tooltip__actions">
+                <ItemTooltipContent
+                  item={item}
+                  def={def}
+                  compareDef={equippedDef}
+                  character={character}
+                  warning={
+                    isBlockedInBank
+                      ? 'Untradable items cannot enter the Account Bank.'
+                      : undefined
+                  }
+                  hint={hint}
+                >
                   {mode === 'equipment' && (
                     <>
-                      {isEquippable && def && (
+                      {isEquippable && (
                         <GameButton
                           variant="primary"
                           size="sm"
@@ -446,7 +319,7 @@ export function ItemGrid({
                       Withdraw
                     </GameButton>
                   )}
-                </div>
+                </ItemTooltipContent>
               </div>
             )}
           </div>

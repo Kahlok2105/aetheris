@@ -1,20 +1,20 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { ITEM_DEFINITIONS } from '../../core/data/items';
 import {
   ALL_EQUIP_SLOTS,
   type ActionResult,
   type AttributeStats,
   type EquipSlot,
-  type ItemDefinition,
-  type ItemRarity,
 } from '../../core/models/types';
 import {
   computeAttributeBreakdown,
   getAttributeRoleLabel,
 } from '../../core/systems/stats';
 import type { UiBridge, UiSnapshot } from '../bridge/gameBridge';
+import { formatItemBonuses, RARITY_LABELS } from '../itemDisplay';
 import { GameButton } from './GameButton';
 import { ItemGrid } from './ItemGrid';
+import { ItemTooltipContent } from './ItemTooltip';
 import { Modal } from './Modal';
 import { ProgressBar } from './ProgressBar';
 import { SkillsModal } from './SkillsModal';
@@ -80,13 +80,6 @@ const PAPERDOLL_LEFT: PaperdollSlotId[] = ['necklace', 'earrings', 'ring1', 'rin
 const PAPERDOLL_RIGHT: PaperdollSlotId[] = ['top', 'bottoms', 'gloves', 'cape'];
 const PAPERDOLL_BOTTOM: PaperdollSlotId[] = ['weapon', 'shoes', 'offhand'];
 
-const RARITY_LABELS: Record<ItemRarity, string> = {
-  common: 'Common',
-  uncommon: 'Uncommon',
-  rare: 'Rare',
-  epic: 'Epic',
-};
-
 const ATTR_LIST: Array<{ key: keyof AttributeStats; label: string; effect: string }> = [
   { key: 'strength', label: 'Strength', effect: '+Def & KB Resist' },
   { key: 'agility', label: 'Agility', effect: '+Atk Spd, Move, Eva' },
@@ -94,35 +87,6 @@ const ATTR_LIST: Array<{ key: keyof AttributeStats; label: string; effect: strin
   { key: 'vitality', label: 'Vitality', effect: '+HP, Def, HP Regen' },
   { key: 'wisdom', label: 'Wisdom', effect: '+MP, MP Regen, CDR' },
 ];
-
-function formatPercentBonus(value: number): number {
-  return Number((value * 100).toFixed(1));
-}
-
-function formatItemBonuses(def: ItemDefinition | null | undefined): string {
-  if (!def?.statBonuses) return '';
-  const b = def.statBonuses;
-  const parts: string[] = [];
-  if (b.attack) parts.push(`+${b.attack} Atk`);
-  if (b.defense) parts.push(`+${b.defense} Def`);
-  if (b.maxHp) parts.push(`+${b.maxHp} HP`);
-  if (b.maxMp) parts.push(`+${b.maxMp} MP`);
-  if (b.moveSpeed) parts.push(`+${Math.round(b.moveSpeed)} Spd`);
-  if (b.attackSpeed) parts.push(`+${formatPercentBonus(b.attackSpeed)}% Atk Spd`);
-  if (b.critChance) parts.push(`+${formatPercentBonus(b.critChance)}% Crit`);
-  if (b.evasion) parts.push(`+${formatPercentBonus(b.evasion)}% Eva`);
-  if (b.jumpForce) parts.push(`+${Math.round(b.jumpForce)} Jump`);
-  if (b.hpRegen) parts.push(`+${b.hpRegen} HP/s`);
-  if (b.mpRegen) parts.push(`+${b.mpRegen} MP/s`);
-  if (b.hpOnHit) parts.push(`+${b.hpOnHit} HP on Hit`);
-  if (b.knockbackResist) {
-    parts.push(`+${formatPercentBonus(b.knockbackResist)}% KB Res`);
-  }
-  if (b.cooldownReduction) {
-    parts.push(`+${formatPercentBonus(b.cooldownReduction)}% CDR`);
-  }
-  return parts.join(', ');
-}
 
 export function GameModals({
   tab,
@@ -139,6 +103,9 @@ export function GameModals({
     null
   );
   const [lastPointerType, setLastPointerType] = useState<string>('mouse');
+  const lastUnequipRef = useRef<{ slot: PaperdollSlotId; at: number } | null>(
+    null
+  );
 
   useEffect(() => {
     setPendingPotionUid(null);
@@ -176,7 +143,6 @@ export function GameModals({
     if (inspectedSlot !== slotId) return null;
     const eq = char.equipment[slotId];
     const def = eq ? ITEM_DEFINITIONS[eq.defId] : null;
-    const bonusText = formatItemBonuses(def);
 
     const posClass =
       slotId === 'head'
@@ -191,28 +157,31 @@ export function GameModals({
                 ? 'paperdoll-tooltip--above-right'
                 : 'paperdoll-tooltip--above-center';
 
+    if (eq && def) {
+      return (
+        <div
+          class={`paperdoll-tooltip paperdoll-tooltip--rich paperdoll-tooltip--${def.rarity} ${posClass}`}
+          role="tooltip"
+        >
+          <ItemTooltipContent
+            item={eq}
+            def={def}
+            character={char}
+            hint="Double-click or double-tap to unequip"
+          />
+        </div>
+      );
+    }
+
     return (
       <div class={`paperdoll-tooltip ${posClass}`} role="tooltip">
         <div class="paperdoll-tooltip__head">
-          <strong>{def ? def.name : SLOT_LABELS[slotId]}</strong>
-          {def ? (
-            <span class={`rarity-pill rarity-pill--${def.rarity}`}>
-              {RARITY_LABELS[def.rarity]}
-            </span>
-          ) : (
-            <span class="text-muted text-small">Empty</span>
-          )}
+          <strong>{SLOT_LABELS[slotId]}</strong>
+          <span class="text-muted text-small">Empty</span>
         </div>
         <div class="paperdoll-tooltip__meta tabular-nums">
-          {def
-            ? `${SLOT_LABELS[slotId]}${bonusText ? ` · ${bonusText}` : ''}`
-            : `${SLOT_LABELS[slotId]} slot`}
+          {`${SLOT_LABELS[slotId]} slot`}
         </div>
-        {def && (
-          <div class="paperdoll-tooltip__hint">
-            Click or double-tap to unequip
-          </div>
-        )}
       </div>
     );
   };
@@ -224,8 +193,16 @@ export function GameModals({
     const isInspected = inspectedSlot === slotId;
 
     const ariaLabel = def
-      ? `${def.name} (${RARITY_LABELS[def.rarity]}) — ${SLOT_LABELS[slotId]}${bonusText ? `. ${bonusText}` : ''}. Click or double-tap to unequip.`
+      ? `${def.name} (${RARITY_LABELS[def.rarity]}) — ${SLOT_LABELS[slotId]}${bonusText ? `. ${bonusText}` : ''}. Double-click to unequip.`
       : `${SLOT_LABELS[slotId]} slot — Empty`;
+
+    const handleUnequip = () => {
+      if (!eq) return;
+      lastUnequipRef.current = { slot: slotId, at: Date.now() };
+      const res = bridge.unequipSlot(slotId);
+      setInspectedSlot(null);
+      onFeedback(res, `Unequipped ${def?.name ?? SLOT_LABELS[slotId]}.`);
+    };
 
     return (
       <div key={slotId} class="paperdoll-slot-wrap">
@@ -248,6 +225,12 @@ export function GameModals({
           onBlur={() =>
             setInspectedSlot((curr) => (curr === slotId ? null : curr))
           }
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              handleUnequip();
+            }
+          }}
           onClick={() => {
             if (!eq) {
               setInspectedSlot((curr) => (curr === slotId ? null : slotId));
@@ -258,10 +241,17 @@ export function GameModals({
                 setInspectedSlot(slotId);
                 return;
               }
+              handleUnequip();
+              return;
             }
-            const res = bridge.unequipSlot(slotId);
-            setInspectedSlot(null);
-            onFeedback(res, `Unequipped ${def?.name ?? SLOT_LABELS[slotId]}.`);
+            setInspectedSlot(slotId);
+          }}
+          onDblClick={() => {
+            const last = lastUnequipRef.current;
+            if (last && last.slot === slotId && Date.now() - last.at < 500) {
+              return;
+            }
+            handleUnequip();
           }}
         >
           <span class="paperdoll-slot__glyph" aria-hidden="true">
@@ -659,6 +649,7 @@ export function GameModals({
                 items={char.bag}
                 mode="equipment"
                 equippedBySlot={char.equipment}
+                character={char}
                 emptyText="Bag is empty"
                 onEquip={(item, def) => {
                   if (def.category === 'equipment') {

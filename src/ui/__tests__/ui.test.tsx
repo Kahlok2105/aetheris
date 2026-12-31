@@ -489,13 +489,18 @@ describe('M1 HUD & Modal Integration', () => {
     expect(dialog.querySelector('.item-tooltip')?.textContent).toContain('Traveler Cap');
     expect(dialog.querySelector('.stat-delta--pos')).toBeTruthy();
 
-    // Hover/focus shows tooltip and desktop click unequips
+    // Hover/focus shows tooltip; desktop single click selects, double-click unequips
     const weaponSlot = screen.getByRole('button', { name: /Iron Broadsword/i });
     fireEvent.focus(weaponSlot);
     expect(dialog.querySelector('.paperdoll-tooltip')?.textContent).toContain(
       'Iron Broadsword'
     );
+    expect(dialog.querySelector('.paperdoll-tooltip')?.textContent).toContain(
+      'Double-click or double-tap to unequip'
+    );
     fireEvent.click(weaponSlot);
+    expect(spies.unequipSlot).not.toHaveBeenCalled();
+    fireEvent.dblClick(weaponSlot);
     expect(spies.unequipSlot).toHaveBeenCalledWith('weapon');
 
     // Touch tap-once opens tooltip without unequipping; second tap unequips
@@ -511,19 +516,66 @@ describe('M1 HUD & Modal Integration', () => {
     fireEvent.click(topSlot);
     expect(spies.unequipSlot).toHaveBeenCalledWith('top');
 
-    // Offhand socket shows its tooltip and unequips on click like other slots.
+    // Offhand socket shows its tooltip and unequips on double-click like other slots.
     const offhandSlot = screen.getByRole('button', { name: /Oak Buckler/i });
     fireEvent.focus(offhandSlot);
     expect(dialog.querySelector('.paperdoll-tooltip')?.textContent).toContain(
       'Oak Buckler'
     );
-    fireEvent.click(offhandSlot);
+    fireEvent.dblClick(offhandSlot);
     expect(spies.unequipSlot).toHaveBeenCalledWith('offhand');
 
     // Mobile tab switcher toggles active pane class
     const bagTab = screen.getByRole('tab', { name: /Bag/i });
     fireEvent.click(bagTab);
     expect(dialog.querySelector('.equip-split--mobile-bag')).toBeTruthy();
+  });
+
+  it('double-clicks a bag equipment item to equip it and renders rich tooltips for equipment, consumables, and materials', () => {
+    const store = new GameStore();
+    const char = store.getActiveCharacter();
+    char.bag = [];
+    const cap = createItemInstance('eq_leather_cap', Date.now(), 1);
+    addItemToBag(char, cap);
+    addItemToBag(char, createItemInstance('con_hp_potion_s', Date.now(), 3));
+    addItemToBag(char, createItemInstance('mat_slime_gel', Date.now(), 12));
+    const { bridge, spies } = createMockBridge({ character: char });
+
+    render(<App bridge={bridge} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Equipment' }));
+    const dialog = screen.getByRole('dialog');
+
+    // Equipment tooltip shows rarity, slot, requirements, stat rows, and hint
+    const capSlot = dialog.querySelector('.equip-pane--bag .item-slot')!;
+    fireEvent.focus(capSlot);
+    const equipTip = dialog.querySelector('.item-tooltip')!;
+    expect(equipTip.textContent).toContain('Traveler Cap');
+    expect(equipTip.textContent).toContain('Head');
+    expect(equipTip.textContent).toContain('Defense');
+    expect(equipTip.textContent).toContain('+2');
+    expect(equipTip.textContent).toContain('Double-click to equip');
+    expect(equipTip.textContent).toContain('Sell value');
+
+    fireEvent.dblClick(capSlot);
+    expect(spies.equipItem).toHaveBeenCalledWith(cap.uid);
+
+    // Consumable tooltip shows effect, stack count, and hotbar hint
+    const potionSlot = screen.getByRole('button', { name: /Minor HP Potion/i });
+    fireEvent.focus(potionSlot);
+    const potionTip = dialog.querySelector('.item-tooltip')!;
+    expect(potionTip.textContent).toContain('Potion');
+    expect(potionTip.textContent).toContain('Restores 60 HP');
+    expect(potionTip.textContent).toContain('3 / 1000');
+    expect(potionTip.textContent).toContain('Equip to assign to the hotbar.');
+
+    // Material tooltip shows material type, stack count, and no Equip button
+    const gelSlot = screen.getByRole('button', { name: /Verdant Gel/i });
+    fireEvent.focus(gelSlot);
+    const gelTip = dialog.querySelector('.item-tooltip')!;
+    expect(gelTip.textContent).toContain('Material');
+    expect(gelTip.textContent).toContain('12 / 1000');
+    expect(gelTip.querySelector('.ui-btn')).toBeTruthy();
+    expect(gelTip.textContent).not.toContain('Double-click to equip');
   });
 
   it('opens Account Bank (Keeper Mira) from HUD Bank button with deposit/withdraw and untradable guard', () => {
@@ -595,6 +647,18 @@ describe('M1 HUD & Modal Integration', () => {
     expect(dialog.textContent).toContain('Tenacity');
     expect(dialog.textContent).toContain('[1]');
 
+    // Skill cards show current rank effects and the next-rank upgrade preview
+    expect(dialog.textContent).toContain('Current effects · Rank 1');
+    expect(dialog.textContent).toContain('Damage: 175% ATK');
+    expect(dialog.textContent).toContain('Rank 2: Damage 175% → 196%.');
+    expect(dialog.textContent).toContain('Rank 1 effects · Not learned');
+    expect(dialog.textContent).toContain('Damage: 135% ATK + 50% DEF');
+    expect(dialog.textContent).toContain('Incoming damage: -30%');
+    expect(dialog.textContent).toContain('Duration: 4s');
+    expect(dialog.textContent).toContain(
+      'Learn at Rank 1: +1 Strength, +1 Vitality, +50 Max HP.'
+    );
+
     // Only Cleave has rank > 0 among Warrior active skills, so only 1 Assign button exists (none on Tenacity passive)
     const assignBtns = screen.getAllByRole('button', { name: 'Assign' });
     expect(assignBtns).toHaveLength(1);
@@ -640,6 +704,36 @@ describe('M1 HUD & Modal Integration', () => {
 
     fireEvent.click(scoutBtn);
     expect(spies.turnInQuest).toHaveBeenCalledWith('q5_job_advance', 'scout');
+  });
+
+  it('shows passive totals, max rank state, and no-rank-bonus notice in the Skills window', () => {
+    const store = new GameStore();
+    const char = store.getActiveCharacter();
+    char.classNodeId = 'warrior';
+    char.skillRanks.cleave = 5;
+    char.skillRanks.iron_guard = 1;
+    char.skillRanks.tenacity = 2;
+    const { bridge } = createMockBridge({ character: char });
+
+    render(<App bridge={bridge} />);
+    fireEvent.click(screen.getByRole('button', { name: /Skills/i }));
+    const dialog = screen.getByRole('dialog');
+
+    // Cleave at max rank: 175% x 1.48 = 259%
+    expect(dialog.textContent).toContain('Current effects · Rank 5');
+    expect(dialog.textContent).toContain('Damage: 259% ATK');
+    expect(dialog.textContent).toContain('Max rank reached.');
+
+    // Buff skill has no damage scaling and no extra rank benefit yet
+    expect(dialog.textContent).toContain('Incoming damage: -30%');
+    expect(dialog.textContent).toContain('Rank 2: no effect change yet.');
+
+    // Passive shows current totals and what the next rank adds
+    expect(dialog.textContent).toContain('Current effects · Rank 2');
+    expect(dialog.textContent).toContain('+2 Strength, +2 Vitality, +100 Max HP');
+    expect(dialog.textContent).toContain(
+      'Rank 3 adds: +1 Strength, +1 Vitality, +50 Max HP (total +3 Strength, +3 Vitality, +150 Max HP).'
+    );
   });
 
   it('hides non-Novice skill tabs for a Novice character', () => {

@@ -1,6 +1,7 @@
 import { CLASS_TREE, type ClassTreeNode } from '../data/classes';
 import { getSkillById } from '../data/skills';
 import type { AttributeStats, CharacterState } from '../models/types';
+import { getSkillRequirementReason } from './skillEffects';
 import { computeCharacterStats, xpForNextLevel } from './stats';
 
 export function grantCharacterXp(
@@ -58,6 +59,13 @@ export function canAllocateSkill(
   const requiredTier = CLASS_TREE[skill.classNodeId].tier;
   if (charTier < requiredTier) {
     return { ok: false, reason: `Requires Job Tier ${requiredTier}` };
+  }
+  const requirement = getSkillRequirementReason(
+    char,
+    'requiresOffhandTag' in skill ? skill : {}
+  );
+  if (requirement) {
+    return { ok: false, reason: requirement };
   }
   if (char.unspentSkillPoints < 1) {
     return { ok: false, reason: 'No unspent skill points' };

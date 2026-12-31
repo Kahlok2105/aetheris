@@ -13,7 +13,10 @@ import {
   type OfflineReport,
 } from '../models/types';
 import { simulateOfflineProgress } from '../systems/idleSimulator';
-import { createItemInstance } from '../systems/inventory';
+import {
+  createItemInstance,
+  normalizeStackableItems,
+} from '../systems/inventory';
 import { computeCharacterStats } from '../systems/stats';
 
 export const SAVE_SCHEMA_VERSION = 3;
@@ -120,6 +123,11 @@ export function deserializeAccount(raw: string): AccountState | null {
     }
     // Normalize older saves: keep known equipment slots (offhand is optional),
     // drop unknown slot keys, migrate legacy skill IDs, and default missing containers.
+    if (Array.isArray(parsed.bankItems)) {
+      parsed.bankItems = normalizeStackableItems(parsed.bankItems);
+    } else {
+      parsed.bankItems = [];
+    }
     for (const ch of parsed.characters) {
       if (!ch || typeof ch !== 'object') return null;
       if (!ch.classNodeId || !CLASS_TREE[ch.classNodeId]) return null;
@@ -132,7 +140,7 @@ export function deserializeAccount(raw: string): AccountState | null {
         }
       }
       ch.equipment = normalized;
-      if (!Array.isArray(ch.bag)) ch.bag = [];
+      ch.bag = Array.isArray(ch.bag) ? normalizeStackableItems(ch.bag) : [];
 
       // Legacy saves may hold an offhand with a two-handed weapon; move it to the bag.
       const weaponInst = normalized.weapon;

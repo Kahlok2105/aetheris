@@ -120,6 +120,8 @@ export interface ItemDefinition {
   category: ItemCategory;
   rarity: ItemRarity;
   slot?: EquipSlot;
+  /** Offhand tag used by skill requirements (for example 'shield'). */
+  offhandTag?: string;
   visualKey?: string;
   weaponKind?: WeaponKind;
   /** Two-handed weapons block the offhand slot while equipped. */
@@ -195,6 +197,7 @@ export interface SkillDefinition {
   classNodeId?: ClassNodeId;
   requiredJobTier?: JobTier;
   type: SkillType;
+  kind?: 'active' | 'buff' | 'mobility' | 'passive';
   maxRank: number;
   prerequisiteSkillId?: string;
   mutuallyExclusiveWith?: string;
@@ -203,6 +206,18 @@ export interface SkillDefinition {
   damageMultiplier: number;
   rangePx: number;
   knockbackPx: number;
+  requiresOffhandTag?: string;
+  maxTargets?: number;
+  hits?: number;
+  piercing?: boolean;
+  defScalingFactor?: number;
+  stunSec?: number;
+  durationSec?: number;
+  damageReduction?: number;
+  slowPercent?: number;
+  slowDurationSec?: number;
+  dashDistancePx?: number;
+  passThroughMobs?: boolean;
   description: string;
   passiveEffect?: {
     statKey: keyof CombatStats;

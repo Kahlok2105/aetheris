@@ -37,6 +37,7 @@ import {
   allocateSkillPoint,
   canAllocateSkill,
 } from '../../core/systems/progression';
+import { getSkillRequirementReason } from '../../core/systems/skillEffects';
 import {
   acceptQuest,
   recordItemPurchase,
@@ -264,6 +265,10 @@ export function createGameBridge(
       }
       if (char.mp < sk.mpCost) {
         return { ok: false, reason: `Not enough MP for ${sk.name} (${sk.mpCost} MP).` };
+      }
+      const requirement = getSkillRequirementReason(char, sk);
+      if (requirement) {
+        return { ok: false, reason: `${sk.name} ${requirement.toLowerCase()}.` };
       }
       worldScene.triggerSkillById(skillId);
       return { ok: true };

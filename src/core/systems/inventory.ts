@@ -19,6 +19,15 @@ import { computeCharacterStats } from './stats';
 let uidCounter = 1;
 
 export const HOTBAR_SIZE = 8;
+export const BAG_SLOT_CAPACITY = 40;
+export const BANK_SLOT_CAPACITY = 80;
+export const MAX_STACK_SIZE = 1000;
+
+/** Equipment stays unique; materials, consumables and scrolls stack. */
+export function isStackableDefId(defId: string): boolean {
+  const def = ITEM_DEFINITIONS[defId];
+  return Boolean(def && def.category !== 'equipment');
+}
 
 export function createItemInstance(
   defId: string,
@@ -35,10 +44,98 @@ export function createItemInstance(
     tradable: def.tradable,
     updatedAtMs: nowMs,
   };
-  if (def.category === 'consumable') {
+  if (isStackableDefId(defId)) {
     inst.quantity = Math.max(1, quantity);
   }
   return inst;
+}
+
+/**
+ * Adds an item to a bag or bank list. Stackable items merge into existing
+ * stacks up to MAX_STACK_SIZE, then spill into new stacks. Equipment always
+ * takes its own slot. Returns false when the list has no room for the whole item.
+ */
+export function addItemToStackList(
+  list: ItemInstance[],
+  item: ItemInstance,
+  capacity: number
+): boolean {
+  const def = ITEM_DEFINITIONS[item.defId];
+  if (!def || def.category === 'equipment') {
+    if (list.length >= capacity) return false;
+    list.push(item);
+    return true;
+  }
+
+  const totalQty = Math.max(1, item.quantity ?? 1);
+  let roomInExisting = 0;
+  for (const entry of list) {
+    if (entry.defId !== item.defId || entry.tradable !== item.tradable) continue;
+    roomInExisting += Math.max(0, MAX_STACK_SIZE - getItemQuantity(entry));
+  }
+  const overflow = Math.max(0, totalQty - roomInExisting);
+  const newStacks = Math.ceil(overflow / MAX_STACK_SIZE);
+  if (list.length + newStacks > capacity) return false;
+
+  let remaining = totalQty;
+  for (const entry of list) {
+    if (remaining <= 0) break;
+    if (entry.defId !== item.defId || entry.tradable !== item.tradable) continue;
+    const room = Math.max(0, MAX_STACK_SIZE - getItemQuantity(entry));
+    if (room <= 0) continue;
+    const moved = Math.min(room, remaining);
+    entry.quantity = getItemQuantity(entry) + moved;
+    entry.updatedAtMs = item.updatedAtMs;
+    remaining -= moved;
+  }
+
+  let first = true;
+  while (remaining > 0) {
+    const chunk = Math.min(MAX_STACK_SIZE, remaining);
+    if (first) {
+      item.quantity = chunk;
+      list.push(item);
+      first = false;
+    } else {
+      const extra = createItemInstance(item.defId, item.updatedAtMs, chunk);
+      extra.tradable = item.tradable;
+      list.push(extra);
+    }
+    remaining -= chunk;
+  }
+  return true;
+}
+
+/** Merges legacy or duplicated non-equipment stacks and clamps stack sizes. */
+export function normalizeStackableItems(items: ItemInstance[]): ItemInstance[] {
+  const result: ItemInstance[] = [];
+  for (const item of items) {
+    if (!item || typeof item.defId !== 'string') continue;
+    const def = ITEM_DEFINITIONS[item.defId];
+    if (!def || def.category === 'equipment') {
+      delete item.quantity;
+      result.push(item);
+      continue;
+    }
+    let remaining = Math.max(1, Math.round(item.quantity ?? 1));
+    const existing = result.find(
+      (entry) =>
+        entry.defId === item.defId &&
+        entry.tradable === item.tradable &&
+        getItemQuantity(entry) < MAX_STACK_SIZE
+    );
+    if (existing) {
+      const moved = Math.min(MAX_STACK_SIZE - getItemQuantity(existing), remaining);
+      existing.quantity = getItemQuantity(existing) + moved;
+      existing.updatedAtMs = Math.max(existing.updatedAtMs, item.updatedAtMs);
+      remaining -= moved;
+    }
+    if (remaining <= 0) continue;
+    const stack = item;
+    stack.quantity = Math.min(MAX_STACK_SIZE, remaining);
+    result.push(stack);
+  }
+  return result;
 }
 
 export function getItemQuantity(item: ItemInstance): number {
@@ -56,18 +153,7 @@ export function getBagItemCountByDefId(char: CharacterState, defId: string): num
 }
 
 export function addItemToBag(char: CharacterState, item: ItemInstance): boolean {
-  const def = ITEM_DEFINITIONS[item.defId];
-  if (def?.category === 'consumable') {
-    const existing = char.bag.find((b) => b.defId === item.defId);
-    if (existing) {
-      existing.quantity = getItemQuantity(existing) + getItemQuantity(item);
-      existing.updatedAtMs = Date.now();
-      return true;
-    }
-  }
-  if (char.bag.length >= 40) return false;
-  char.bag.push(item);
-  return true;
+  return addItemToStackList(char.bag, item, BAG_SLOT_CAPACITY);
 }
 
 export function equipItemFromBag(
@@ -147,7 +233,9 @@ export function unequipSlotToBag(
 ): ActionResult {
   const equipped = char.equipment[slot];
   if (!equipped) return { ok: false, reason: 'Slot is empty' };
-  if (char.bag.length >= 40) return { ok: false, reason: 'Bag is full' };
+  if (char.bag.length >= BAG_SLOT_CAPACITY) {
+    return { ok: false, reason: 'Bag is full' };
+  }
   delete char.equipment[slot];
   equipped.updatedAtMs = Date.now();
   char.bag.push(equipped);
@@ -167,9 +255,11 @@ export function transferBagItemToBank(
     return { ok: false, reason: 'Item is untradable and cannot enter the Account Bank' };
   }
 
+  const deposited: ItemInstance = { ...item, updatedAtMs: Date.now() };
+  if (!addItemToStackList(account.bankItems, deposited, BANK_SLOT_CAPACITY)) {
+    return { ok: false, reason: 'Account Bank is full' };
+  }
   char.bag.splice(idx, 1);
-  item.updatedAtMs = Date.now();
-  account.bankItems.push(item);
   return { ok: true };
 }
 
@@ -178,13 +268,15 @@ export function withdrawBankItemToBag(
   char: CharacterState,
   itemUid: string
 ): ActionResult {
-  if (char.bag.length >= 40) return { ok: false, reason: 'Character bag is full' };
   const idx = account.bankItems.findIndex((i) => i.uid === itemUid);
   if (idx === -1) return { ok: false, reason: 'Item not found in Account Bank' };
 
-  const [item] = account.bankItems.splice(idx, 1);
-  item.updatedAtMs = Date.now();
-  char.bag.push(item);
+  const source = account.bankItems[idx];
+  const withdrawn: ItemInstance = { ...source, updatedAtMs: Date.now() };
+  if (!addItemToStackList(char.bag, withdrawn, BAG_SLOT_CAPACITY)) {
+    return { ok: false, reason: 'Character bag is full' };
+  }
+  account.bankItems.splice(idx, 1);
   return { ok: true };
 }
 
@@ -194,6 +286,15 @@ export function dropBagItem(
 ): ActionResult {
   const idx = char.bag.findIndex((i) => i.uid === itemUid);
   if (idx === -1) return { ok: false, reason: 'Item not found in bag.' };
+  const item = char.bag[idx];
+  if (isStackableDefId(item.defId)) {
+    const qty = getItemQuantity(item);
+    if (qty > 1) {
+      item.quantity = qty - 1;
+      item.updatedAtMs = Date.now();
+      return { ok: true };
+    }
+  }
   char.bag.splice(idx, 1);
   return { ok: true };
 }
@@ -238,13 +339,13 @@ export function buyShopItem(
     return { ok: false, reason: `Not enough gold (need ${totalCost}g).` };
   }
 
-  if (def.category === 'consumable') {
+  if (def.category !== 'equipment') {
     const inst = createItemInstance(defId, Date.now(), qty);
     if (!addItemToBag(char, inst)) {
       return { ok: false, reason: 'Character bag is full.' };
     }
   } else {
-    if (char.bag.length + qty > 40) {
+    if (char.bag.length + qty > BAG_SLOT_CAPACITY) {
       return { ok: false, reason: 'Character bag is full.' };
     }
     for (let i = 0; i < qty; i++) {

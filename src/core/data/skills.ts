@@ -172,6 +172,7 @@ export const ACTIVE_CLASS_SKILLS: Record<string, ClassSkillDef> = {
     rangePx: 260,
     knockbackPx: 30,
     hits: 2,
+    maxTargets: 1,
     description:
       'Fires two fast horizontal projectiles with a bow, or two quick lunging stabs with a dagger.',
   },

@@ -139,6 +139,7 @@ export function NpcModals({
               <ItemGrid
                 items={account.bankItems}
                 mode="bank-storage"
+                character={char}
                 emptyText="Account storage is empty. Deposit tradable items from your Bag."
                 onWithdraw={(item, def) => {
                   const res = bridge.withdrawFromBank?.(item.uid) ?? {
@@ -160,6 +161,7 @@ export function NpcModals({
               <ItemGrid
                 items={char.bag}
                 mode="bank-bag"
+                character={char}
                 emptyText="Bag is empty"
                 onDeposit={(item, def) => {
                   const res = bridge.depositToBank?.(item.uid) ?? {

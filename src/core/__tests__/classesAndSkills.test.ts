@@ -6,17 +6,28 @@ import {
   computePassiveStatBonuses,
 } from '../data/skills';
 import {
+  createCharacter,
   createInitialAccount,
   deserializeAccount,
   serializeAccount,
 } from '../store/gameStore';
-import { equipSkillToHotbar } from '../systems/inventory';
+import { equipItemFromBag, equipSkillToHotbar, createItemInstance } from '../systems/inventory';
 import {
   advanceJob,
   allocateAttribute,
+  allocateSkillPoint,
+  canAllocateSkill,
   resetAllocatedAttributes,
   resetFromTutorial,
 } from '../systems/progression';
+import {
+  getSkillAttackPower,
+  getSkillDamageMultiplierAtRank,
+  getSkillRankMultiplier,
+  getSkillRequirementReason,
+  hasEquippedOffhandTag,
+  selectSkillTargets,
+} from '../systems/skillEffects';
 import {
   CLASS_ATTACK_SCALING,
   STAT_HARD_CAPS,
@@ -345,5 +356,114 @@ describe('16-Node Class Tree & Starter/Tier 1 Skills', () => {
     );
     expect(capped.hpRegen).toBe(5);
     expect(capped.knockbackResist).toBeGreaterThan(0);
+  });
+});
+
+describe('Skill effect helpers (Wired Skill Data Flags)', () => {
+  it('scales rank bonus and adds Defense scaling to skill attack power', () => {
+    expect(getSkillRankMultiplier(1)).toBe(1);
+    expect(getSkillRankMultiplier(5)).toBeCloseTo(1.48, 5);
+    expect(getSkillRankMultiplier(0)).toBe(1);
+
+    const stats = { attack: 100, defense: 40 };
+    expect(getSkillAttackPower(stats, ACTIVE_CLASS_SKILLS.shield_bash)).toBe(120);
+    expect(getSkillAttackPower(stats, ACTIVE_CLASS_SKILLS.cleave)).toBe(100);
+
+    // Rank scales damage multipliers only (non-damage skills stay at 0).
+    expect(getSkillDamageMultiplierAtRank(ACTIVE_CLASS_SKILLS.cleave, 1)).toBeCloseTo(1.75, 5);
+    expect(getSkillDamageMultiplierAtRank(ACTIVE_CLASS_SKILLS.cleave, 5)).toBeCloseTo(2.59, 5);
+    expect(getSkillDamageMultiplierAtRank(ACTIVE_CLASS_SKILLS.power_strike, 2)).toBeCloseTo(1.68, 5);
+    expect(getSkillDamageMultiplierAtRank(ACTIVE_CLASS_SKILLS.quick_step, 3)).toBe(0);
+  });
+
+  it('requires a shield in the Offhand before learning or casting Shield Bash', () => {
+    const hero = createCharacter('c1', 'Aiden', 'warrior');
+    resetFromTutorial(hero);
+    hero.level = 10;
+    hero.classNodeId = 'warrior';
+    hero.unspentSkillPoints = 3;
+
+    expect(hasEquippedOffhandTag(hero, 'shield')).toBe(false);
+    expect(getSkillRequirementReason(hero, ACTIVE_CLASS_SKILLS.shield_bash)).toBe(
+      'Requires Shield in Offhand'
+    );
+    expect(canAllocateSkill(hero, 'shield_bash').ok).toBe(false);
+    expect(allocateSkillPoint(hero, 'shield_bash')).toBe(false);
+
+    hero.bag.push(createItemInstance('eq_oak_buckler'));
+    const buckler = hero.bag[hero.bag.length - 1];
+    expect(equipItemFromBag(hero, buckler.uid).ok).toBe(true);
+    expect(hasEquippedOffhandTag(hero, 'shield')).toBe(true);
+    expect(getSkillRequirementReason(hero, ACTIVE_CLASS_SKILLS.shield_bash)).toBeNull();
+    expect(canAllocateSkill(hero, 'shield_bash').ok).toBe(true);
+    expect(allocateSkillPoint(hero, 'shield_bash')).toBe(true);
+
+    // A two-handed weapon disables the offhand, so the shield no longer counts.
+    hero.bag.push(createItemInstance('wpn_moss_greatsword'));
+    const greatsword = hero.bag[hero.bag.length - 1];
+    expect(equipItemFromBag(hero, greatsword.uid).ok).toBe(true);
+    expect(hasEquippedOffhandTag(hero, 'shield')).toBe(false);
+  });
+
+  it('selects targets by range, facing, target cap, and piercing lane', () => {
+    const targets = [
+      { id: 'front_near', x: 50, y: 0, dead: false },
+      { id: 'front_far', x: 90, y: 0, dead: false },
+      { id: 'behind', x: -40, y: 0, dead: false },
+      { id: 'off_lane', x: 60, y: 120, dead: false },
+      { id: 'dead_front', x: 30, y: 0, dead: true },
+    ];
+    const base = { casterX: 0, casterY: 0, facing: 1, targets };
+
+    // Power Strike: range 80, maxTargets 1, front lane only.
+    expect(
+      selectSkillTargets({ ...base, skill: ACTIVE_CLASS_SKILLS.power_strike }).map(
+        (t) => t.id
+      )
+    ).toEqual(['front_near']);
+
+    // Cleave: range 105, up to 3 front targets, nearest first.
+    expect(
+      selectSkillTargets({ ...base, skill: ACTIVE_CLASS_SKILLS.cleave }).map(
+        (t) => t.id
+      )
+    ).toEqual(['front_near', 'front_far']);
+
+    // Pinning Arrow: piercing lane hits every front target in range.
+    expect(
+      selectSkillTargets({ ...base, skill: ACTIVE_CLASS_SKILLS.pinning_arrow }).map(
+        (t) => t.id
+      )
+    ).toEqual(['front_near', 'front_far']);
+
+    // Frost Ring: no target cap, hits every living target in radius, nearest first.
+    // off_lane is 134px away, past its 120px radius.
+    expect(
+      selectSkillTargets({ ...base, skill: ACTIVE_CLASS_SKILLS.frost_ring }).map(
+        (t) => t.id
+      )
+    ).toEqual(['behind', 'front_near', 'front_far']);
+  });
+
+  it('keeps a lunge skill hit on the cast spot after the player moves forward', () => {
+    // Shield Bash: cast at x=0, player stands at x=80 after the 80px lunge.
+    // The mob at x=60 was in front at cast time and must still be hit.
+    const skill = ACTIVE_CLASS_SKILLS.shield_bash;
+    const targets = [
+      { id: 'cast_target', x: 60, y: 0, dead: false },
+      { id: 'far_target', x: 100, y: 0, dead: false },
+    ];
+    // From the current spot (x=80), the mob at x=60 sits behind and is dropped.
+    expect(
+      selectSkillTargets({ skill, casterX: 80, casterY: 0, facing: 1, targets }).map(
+        (t) => t.id
+      )
+    ).toEqual(['far_target']);
+    // From the cast spot (x=0), both front targets are in range up to the cap of 2.
+    expect(
+      selectSkillTargets({ skill, casterX: 0, casterY: 0, facing: 1, targets }).map(
+        (t) => t.id
+      )
+    ).toEqual(['cast_target', 'far_target']);
   });
 });
